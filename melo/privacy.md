@@ -50,7 +50,7 @@ Melo 是一款胶片风格相机。App 的拍摄和修图功能不收集、不�
 
 **用途与存放**
 
-这些内容用于排查问题、改进 Melo；微信 ID 用于在 Melo 上架后向有效反馈的提交者发放付费滤镜权益。数据存放在作者的后台（托管于 Cloudflare），反馈内容、截图和微信 ID 只有开发者能查看。
+这些内容用于排查问题、改进 Melo；微信 ID 仅用于就反馈内容联系你。数据存放在作者的后台（托管于 Cloudflare），反馈内容、截图和微信 ID 只有开发者能查看。
 
 **使用“DeepSeek 扩写”时**
 
@@ -118,7 +118,7 @@ The feedback entry exists **only in the TestFlight beta**. Tapping it opens a [w
 
 **Use and storage**
 
-This is used to investigate problems and improve Melo. The WeChat ID is used to grant paid filters to people who sent useful feedback once Melo is released. The data is stored in the author's backend (hosted on Cloudflare); only the developer can view the feedback, screenshots and WeChat ID.
+This is used to investigate problems and improve Melo. The WeChat ID is used only to contact you about your feedback. The data is stored in the author's backend (hosted on Cloudflare); only the developer can view the feedback, screenshots and WeChat ID.
 
 **When you use “DeepSeek expand”**
 
@@ -186,7 +186,7 @@ Meloで撮影したRAWの原版はアプリ内にのみ保存します。写真�
 
 **利用目的と保存先**
 
-不具合の調査とMeloの改善に使います。WeChat IDは、Meloの正式公開後、有効なフィードバックを送った方に有料フィルターを提供するために使います。データは作者のバックエンド（Cloudflare上）に保存され、本文、スクリーンショット、WeChat IDを閲覧できるのは開発者のみです。
+不具合の調査とMeloの改善に使います。WeChat IDは、フィードバックの内容についてご連絡するためにのみ使います。データは作者のバックエンド（Cloudflare上）に保存され、本文、スクリーンショット、WeChat IDを閲覧できるのは開発者のみです。
 
 **「DeepSeek扩写」（拡張）を使う場合**
 

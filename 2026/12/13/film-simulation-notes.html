@@ -1,0 +1,2551 @@
+<!DOCTYPE html><html lang="zh_CN">
+  <head><!-- Global site tag (gtag.js) - Google Analytics -->
+	<script async src="https://www.googletagmanager.com/gtag/js?id=G-TM7J1LHC1Z"></script>
+	<script>
+		window.dataLayer = window.dataLayer || [];
+		function gtag(){dataLayer.push(arguments);}
+		gtag('js', new Date());
+
+		gtag('config', 'G-TM7J1LHC1Z');
+		
+			gtag('config', 'G-TM7J1LHC1Z', { 'anonymize_ip': true });
+		
+	</script><meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"><title>我对胶片模拟的学习：从光谱模拟到 3D LUT - 一片瓜田</title><meta name="description" content="摘要：这是我学习胶片模拟的一份笔记：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。给照片套一个“胶片滤镜”，看起来就是查一张 LUT 的事。但真正拆开看，要回答的问题并不少：颜色从哪里来？为什么同一套模拟跑出来的胶卷会长得...">
+<link rel="canonical" href="https://www.desgard.com/2026/12/13/film-simulation-notes.html"><link rel="alternate" type="application/rss+xml" title="一片瓜田" href="/feed.xml"><!-- start favicons snippet, use https://realfavicongenerator.net/ --><link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png"><link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png"><link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16x16.png"><link rel="manifest" href="/assets/site.webmanifest"><link rel="mask-icon" href="/assets/safari-pinned-tab.svg" color="#fc4d50"><link rel="shortcut icon" href="/assets/favicon.ico">
+
+<meta name="msapplication-TileColor" content="#ffc40d"><meta name="msapplication-config" content="/assets/browserconfig.xml">
+
+<meta name="theme-color" content="#ffffff">
+<!-- end favicons snippet --><link rel="stylesheet" href="/assets/css/main.css"><link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.0.13/css/all.css" ><!-- start custom head snippets -->
+
+<!-- end custom head snippets -->
+<script>(function() {
+  window.isArray = function(val) {
+    return Object.prototype.toString.call(val) === '[object Array]';
+  };
+  window.isString = function(val) {
+    return typeof val === 'string';
+  };
+
+  window.hasEvent = function(event) {
+    return 'on'.concat(event) in window.document;
+  };
+
+  window.isOverallScroller = function(node) {
+    return node === document.documentElement || node === document.body || node === window;
+  };
+
+  window.isFormElement = function(node) {
+    var tagName = node.tagName;
+    return tagName === 'INPUT' || tagName === 'SELECT' || tagName === 'TEXTAREA';
+  };
+
+  window.pageLoad = (function () {
+    var loaded = false, cbs = [];
+    window.addEventListener('load', function () {
+      var i;
+      loaded = true;
+      if (cbs.length > 0) {
+        for (i = 0; i < cbs.length; i++) {
+          cbs[i]();
+        }
+      }
+    });
+    return {
+      then: function(cb) {
+        cb && (loaded ? cb() : (cbs.push(cb)));
+      }
+    };
+  })();
+})();
+(function() {
+  window.throttle = function(func, wait) {
+    var args, result, thisArg, timeoutId, lastCalled = 0;
+
+    function trailingCall() {
+      lastCalled = new Date;
+      timeoutId = null;
+      result = func.apply(thisArg, args);
+    }
+    return function() {
+      var now = new Date,
+        remaining = wait - (now - lastCalled);
+
+      args = arguments;
+      thisArg = this;
+
+      if (remaining <= 0) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+        lastCalled = now;
+        result = func.apply(thisArg, args);
+      } else if (!timeoutId) {
+        timeoutId = setTimeout(trailingCall, remaining);
+      }
+      return result;
+    };
+  };
+})();
+(function() {
+  var Set = (function() {
+    var add = function(item) {
+      var i, data = this._data;
+      for (i = 0; i < data.length; i++) {
+        if (data[i] === item) {
+          return;
+        }
+      }
+      this.size ++;
+      data.push(item);
+      return data;
+    };
+
+    var Set = function(data) {
+      this.size = 0;
+      this._data = [];
+      var i;
+      if (data.length > 0) {
+        for (i = 0; i < data.length; i++) {
+          add.call(this, data[i]);
+        }
+      }
+    };
+    Set.prototype.add = add;
+    Set.prototype.get = function(index) { return this._data[index]; };
+    Set.prototype.has = function(item) {
+      var i, data = this._data;
+      for (i = 0; i < data.length; i++) {
+        if (this.get(i) === item) {
+          return true;
+        }
+      }
+      return false;
+    };
+    Set.prototype.is = function(map) {
+      if (map._data.length !== this._data.length) { return false; }
+      var i, j, flag, tData = this._data, mData = map._data;
+      for (i = 0; i < tData.length; i++) {
+        for (flag = false, j = 0; j < mData.length; j++) {
+          if (tData[i] === mData[j]) {
+            flag = true;
+            break;
+          }
+        }
+        if (!flag) { return false; }
+      }
+      return true;
+    };
+    Set.prototype.values = function() {
+      return this._data;
+    };
+    return Set;
+  })();
+
+  window.Lazyload = (function(doc) {
+    var queue = {js: [], css: []}, sources = {js: {}, css: {}}, context = this;
+    var createNode = function(name, attrs) {
+      var node = doc.createElement(name), attr;
+      for (attr in attrs) {
+        if (attrs.hasOwnProperty(attr)) {
+          node.setAttribute(attr, attrs[attr]);
+        }
+      }
+      return node;
+    };
+    var end = function(type, url) {
+      var s, q, qi, cbs, i, j, cur, val, flag;
+      if (type === 'js' || type ==='css') {
+        s = sources[type], q = queue[type];
+        s[url] = true;
+        for (i = 0; i < q.length; i++) {
+          cur = q[i];
+          if (cur.urls.has(url)) {
+            qi = cur, val = qi.urls.values();
+            qi && (cbs = qi.callbacks);
+            for (flag = true, j = 0; j < val.length; j++) {
+              cur = val[j];
+              if (!s[cur]) {
+                flag = false;
+              }
+            }
+            if (flag && cbs && cbs.length > 0) {
+              for (j = 0; j < cbs.length; j++) {
+                cbs[j].call(context);
+              }
+              qi.load = true;
+            }
+          }
+        }
+      }
+    };
+    var load = function(type, urls, callback) {
+      var s, q, qi, node, i, cur,
+        _urls = typeof urls === 'string' ? new Set([urls]) : new Set(urls), val, url;
+      if (type === 'js' || type ==='css') {
+        s = sources[type], q = queue[type];
+        for (i = 0; i < q.length; i++) {
+          cur = q[i];
+          if (_urls.is(cur.urls)) {
+            qi = cur;
+            break;
+          }
+        }
+        val = _urls.values();
+        if (qi) {
+          callback && (qi.load || qi.callbacks.push(callback));
+          callback && (qi.load && callback());
+        } else {
+          q.push({
+            urls: _urls,
+            callbacks: callback ? [callback] : [],
+            load: false
+          });
+          for (i = 0; i < val.length; i++) {
+            node = null, url = val[i];
+            if (s[url] === undefined) {
+              (type === 'js' ) && (node = createNode('script', { src: url }));
+              (type === 'css') && (node = createNode('link', { rel: 'stylesheet', href: url }));
+              if (node) {
+                node.onload = (function(type, url) {
+                  return function() {
+                    end(type, url);
+                  };
+                })(type, url);
+                (doc.head || doc.body).appendChild(node);
+                s[url] = false;
+              }
+            }
+          }
+        }
+      }
+    };
+    return {
+      js: function(url, callback) {
+        load('js', url, callback);
+      },
+      css: function(url, callback) {
+        load('css', url, callback);
+      }
+    };
+  })(this.document);
+})();
+</script><script>
+  (function() {
+    var TEXT_VARIABLES = {
+      version: '2.2.6',
+      sources: {
+        font_awesome: 'https://use.fontawesome.com/releases/v5.0.13/css/all.css',
+        jquery: 'https://cdn.bootcss.com/jquery/3.1.1/jquery.min.js',
+        leancloud_js_sdk: '//cdn.jsdelivr.net/npm/leancloud-storage@3.13.2/dist/av-min.js',
+        chart: 'https://cdn.bootcss.com/Chart.js/2.7.2/Chart.bundle.min.js',
+        gitalk: {
+          js: 'https://cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js',
+          css: 'https://cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.css'
+        },
+        valine: 'https://unpkg.com/valine/dist/Valine.min.js',
+        mathjax: 'https://cdn.bootcss.com/mathjax/2.7.4/MathJax.js?config=TeX-MML-AM_CHTML',
+        mermaid: 'https://cdn.bootcss.com/mermaid/8.0.0-rc.8/mermaid.min.js'
+      },
+      site: {
+        toc: {
+          selectors: 'h1,h2,h3'
+        }
+      },
+      paths: {
+        search_js: '/assets/search.js'
+      }
+    };
+    window.TEXT_VARIABLES = TEXT_VARIABLES;
+  })();
+</script>
+</head>
+  <body>
+    <div class="root" data-is-touch="false">
+      <div class="layout--page js-page-root"><div class="page__main js-page-main page__viewport has-aside cell cell--auto">
+
+      <div class="page__main-inner"><div class="page__header d-print-none"><header class="header"><div class="main">
+      <div class="header__title">
+        <div class="header__brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<rect y="5" width="24" height="13.8483" fill="url(#pattern0)"/>
+<defs>
+<pattern id="pattern0" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#image0" transform="scale(0.00229885 0.00398406)"/>
+</pattern>
+<image id="image0" width="435" height="251" xlink:href="data:image/png;base64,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"/>
+</defs>
+</svg>
+<a title="I write more code to write less.
+" href="/">一片瓜田</a></div><button class="button button--secondary button--circle search-button js-search-toggle"><i class="fas fa-search"></i></button></div><nav class="navigation">
+        <ul><li class="navigation__item"><a href="https://www.desgard.com/algo/index.html">《Alog》</a></li><li class="navigation__item"><a href="/feed.xml">RSS</a></li><li class="navigation__item"><a href="/qrcode">Wechat</a></li><li><button class="button button--secondary button--circle search-button js-search-toggle"><i class="fas fa-search"></i></button></li></ul>
+      </nav></div>
+  </header>
+</div><div class="page__content"><div class ="main"><div class="grid grid--reverse">
+
+              <!-- 不需要 -->
+              <!-- <div class="col-aside d-print-none js-col-aside"><aside class="page__aside js-page-aside"><div class="toc-aside js-toc-root"></div>
+</aside></div> -->
+
+              <div class="col-main cell cell--auto"><!-- start custom main top snippet -->
+
+<!-- end custom main top snippet -->
+<article itemscope itemtype="http://schema.org/Article"><div class="article__header"><header><h1>我对胶片模拟的学习：从光谱模拟到 3D LUT</h1></header><span class="split-space">&nbsp;</span>
+          <!-- <a class="edit-on-github"
+            title="Edit on Github"
+            href="https://github.com/Desgard/desgard.github.com/tree/guardia-v5.0/_posts/2026-12-13-film-simulation-notes.md">
+            <i class="far fa-edit"></i></a> --></div><meta itemprop="headline" content="我对胶片模拟的学习：从光谱模拟到 3D LUT"><div class="article__info clearfix"><ul class="left-col menu"><li>
+              <a class="button button--secondary button--pill button--sm"
+                href="/archive.html?tag=iOS">iOS</a>
+            </li><li>
+              <a class="button button--secondary button--pill button--sm"
+                href="/archive.html?tag=%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86">图像处理</a>
+            </li></ul><ul class="right-col menu"><li><!-- <i class="far fa-calendar-alt"></i>  -->
+              <span>Dec 13, 2026</span>
+            </li></ul></div><meta itemprop="author" content="冬瓜"/><meta itemprop="datePublished" content="2026-12-13T00:00:00-08:00">
+    <meta itemprop="keywords" content="iOS,图像处理"><div class="js-article-content"><div class="layout--article"><!-- start custom article top snippet -->
+
+<!-- end custom article top snippet -->
+<div class="article__content" itemprop="articleBody"><blockquote>
+  <p>摘要：这是我学习胶片模拟的一份笔记：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。</p>
+</blockquote>
+
+<p>给照片套一个“胶片滤镜”，看起来就是查一张 LUT 的事。但真正拆开看，要回答的问题并不少：颜色从哪里来？为什么同一套模拟跑出来的胶卷会长得很像？红色光晕和颗粒为什么不能写进 LUT？取景时看到的和拍出来的，又是不是同一张图？</p>
+
+<p>我在学习胶片模拟时，是沿着这几个问题往下看的。这篇笔记以一套 iOS 上的实现为例，把链路从头到尾走一遍，其中包含 <strong>22 款胶片的模拟</strong>。</p>
+
+<p>先说明两点，避免误读：</p>
+
+<ul>
+  <li>文中的样张是<strong>脚本画出来的合成场景与色卡</strong>，不是实拍照片。它只能说明颜色和影调的变化方向，不能代表实拍观感。照片类配图由这套实现的成像代码渲染，曲线直接读取出厂的 LUT 和颗粒数据。</li>
+  <li>后文每款胶卷的“适合的观感”是<strong>根据实测数据做的归纳</strong>，代码里并没有这类说明。</li>
+  <li>文中说的“实测”，指<strong>在 spektrafilm 模拟输出或烘焙出的 LUT 上量得的数值</strong>，不是对实物胶片扫描件的测量。</li>
+</ul>
+
+<h1 id="处理流程">处理流程</h1>
+
+<p>取景预览和成片走的是<strong>同一个颜色函数和同一张 LUT</strong>，成片只是在后面多接了几步。</p>
+
+<p><img src="/assets/img/film-simulation-notes/flow_pipeline.png" alt="处理流程" style="width:100%;max-width:400px;display:block;margin:0 auto" /></p>
+
+<p>颜色阶段的顺序是固定的：自动白平衡 → 色温 / 曝光 / 对比 / 饱和（一个颜色矩阵） → 胶片 LUT → 胶卷固有光晕。成片阶段再依次叠手动光晕与柔光、锐化、日期戳、颗粒、相纸白边。</p>
+
+<p>后几步的顺序是按实物关系排的：<strong>日期戳是曝在胶片上的，所以压在颗粒下面；白边是相纸，所以在所有东西外面。</strong></p>
+
+<p>全程都在 gamma 编码的 sRGB 上运算，LUT 也按 sRGB 输入、sRGB 输出烘焙。这样做链路简单，取景和成片容易对齐；代价是软件曝光这类操作只是近似（增益 <code class="language-plaintext highlighter-rouge">1 + 0.22·EV</code>，偏移 <code class="language-plaintext highlighter-rouge">0.05·EV</code>），并不等价于在线性光下改曝光。拍摄时调的 EV 走的是相机硬件曝光，拍后调整的 EV 才是这个软件矩阵。</p>
+
+<h2 id="取景和成片并不完全一样">取景和成片并不完全一样</h2>
+
+<p>取景不做自动白平衡估计（相机自身的白平衡仍在工作），也不显示颗粒、日期戳和白边。所以开着自动白平衡时，<strong>成片可能比取景更接近中性</strong>。</p>
+
+<p>自动白平衡用的是受限的灰世界估计：</p>
+
+<ul>
+  <li>先把画面缩到长边 96 像素；</li>
+  <li>只让不过暗、不过曝且饱和度低（≤ 0.28）的像素参与，天空、植物和鲜艳物体被排除在外，避免整张图被洗成灰色；</li>
+  <li>修正量只应用 80%，暖光应该保留一点暖意；</li>
+  <li>单通道增益限制在 0.78–1.30，中性像素太少时干脆不处理。</li>
+</ul>
+
+<p>手动色温以 5500 K 为不变点，范围 2500–9500 K，按黑体色近似算通道增益并保持亮度；开着自动白平衡时手动色温不生效。</p>
+
+<h2 id="raw">RAW</h2>
+
+<p>开启 RAW 时，相机同时给出 DNG 底片，成片直接用 <code class="language-plaintext highlighter-rouge">CIRAWFilter</code> 的默认参数从 DNG 显影。当次成片和之后的重新调色从同一个起点出发，所以<strong>相同的参数能得到相同的照片</strong>。</p>
+
+<h1 id="胶片-lut-是怎么烘焙出来的">胶片 LUT 是怎么烘焙出来的</h1>
+
+<p>胶片颜色不是手调的滤镜，而是用 <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> 0.3.4 模拟“底片 → 放大机 → 相纸”的结果，再采样成 33×33×33、每通道 16 位的查找表。</p>
+
+<p><img src="/assets/img/film-simulation-notes/flow_bake.png" alt="LUT 烘焙流程" style="width:100%;max-width:360px;display:block;margin:0 auto" /></p>
+
+<p>单张表是 33³ × 3 通道 × 2 字节，约 211 KB，运行时交给 Core Image 的 <code class="language-plaintext highlighter-rouge">CIColorCube</code> 做插值。<strong>同一张表同时驱动实时取景和成片</strong>，颜色一致性是这样保证的。</p>
+
+<h2 id="为什么不能直接用模拟结果">为什么不能直接用模拟结果</h2>
+
+<p>spektrafilm 会把每一对底片和相纸都校到中性灰。这对模拟本身是合理的，但会<strong>抹掉大部分胶卷之间的差别</strong>。所以烘焙每一款时，另外单独给了四个量：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>参数</th>
+      <th>含义</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>目标 a*</td>
+      <td>中灰在 Lab 里的绿(-) / 品红(+)，按强度 100% 的 LUT 计</td>
+    </tr>
+    <tr>
+      <td>目标 b*</td>
+      <td>中灰的蓝(-) / 黄(+)</td>
+    </tr>
+    <tr>
+      <td>反差</td>
+      <td>底片密度曲线 gamma，1 为原样</td>
+    </tr>
+    <tr>
+      <td>DIR</td>
+      <td>DIR 成色剂用量，控制饱和度，1 为原样</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>反差和 DIR 是模拟里本来就有的物理参数，直接改就行。色偏要分两种情况。</p>
+
+<h2 id="负片反解放大机滤色片">负片：反解放大机滤色片</h2>
+
+<p>负片要经过打印，色偏自然应该在打印环节产生：调放大机的品红、黄两个滤色片。问题是我们知道想要的结果 (a<em>, b</em>)，不知道滤色片该偏多少，只能反解。</p>
+
+<p>做法是一个二维的求根：先用 9×9×9 的小 LUT 探测中灰（边长取奇数，正中间那个格点刚好是中灰），用两次扰动估出初始雅可比矩阵，再用 Broyden 法迭代，直到 a<em>、b</em> 与目标相差都小于 0.5。用 Broyden 而不是固定雅可比，是因为偏得远的胶卷响应很不均匀。解出的滤色片偏移量只打印在终端，代码里没有记录。</p>
+
+<h2 id="反转片直接在表上加色偏">反转片：直接在表上加色偏</h2>
+
+<p>反转片没有打印环节，胶片直接扫描，也就没有滤色片可调。这里是在烘焙后的表上，于 Lab 空间给中间调加色偏，权重是</p>
+
+\[w = \sin\left(\pi \cdot \frac{L^*}{100}\right)\]
+
+<p>中灰处最大，向黑白两端衰减到 0，纯黑和纯白不会被染色。</p>
+
+<h2 id="黑白场与灰轴">黑白场与灰轴</h2>
+
+<p>模拟输出的黑白场是偏灰的，所以要做一步收尾：</p>
+
+<ol>
+  <li>把黑场、白场线性重映射到 0.02 / 0.98；</li>
+  <li>灰轴上的 S 曲线只保留 55%，让影调软下来，同时尽量不动色偏和饱和度。</li>
+</ol>
+
+<p>经过这一步，LUT 的黑场大约落在 0.011、白场大约落在 0.989，各通道因色偏而不同（多数胶卷蓝通道的黑场更高）。</p>
+
+<h2 id="两个近似模拟">两个近似模拟</h2>
+
+<p>spektrafilm 没有 ColorPlus 200 和 CineStill 800T 的档案，所以这两款是<strong>近似</strong>：CP200 用 Gold 200 的底片换一张相纸，C800T 用 Vision3 500T 印在照片相纸上。</p>
+
+<h2 id="两个二次调色">两个二次调色</h2>
+
+<p>UM400 和 5207 在烘焙结果之上，又在 CIE Lab 里处理了一遍。</p>
+
+<p>UM400：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>项目</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>明度曲线控制点（输入 → 目标亮度）</td>
+      <td>0→0.03、0.078→0.124、0.159→0.245、0.393→0.470、0.604→0.598、0.752→0.715、0.897→0.832、0.944→0.903、1.0→0.975</td>
+    </tr>
+    <tr>
+      <td>曲线应用比例</td>
+      <td>0.8</td>
+    </tr>
+    <tr>
+      <td>整体彩度</td>
+      <td>× 0.97</td>
+    </tr>
+    <tr>
+      <td>暗部彩度</td>
+      <td>L* = 0 处再 × 0.80，到 L* = 45 渐退</td>
+    </tr>
+    <tr>
+      <td>暗部冷暖</td>
+      <td>b* -1.2（略偏冷），同样到 L* = 45 渐退</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/film-simulation-notes/grade_kodak_ultramax_400.jpg" alt="UM400 二次调色前后" /></p>
+
+<p>5207：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>项目</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>明度曲线 L*（输入→输出）</td>
+      <td>0→2.5、10→13、25→28、50→52、75→74.5、90→87.8、100→97</td>
+    </tr>
+    <tr>
+      <td>整体彩度</td>
+      <td>× 0.86</td>
+    </tr>
+    <tr>
+      <td>色偏（中间调）</td>
+      <td>a* +0.8、b* -2.5（偏冷），向黑白两端衰减，天空处减弱 80%</td>
+    </tr>
+    <tr>
+      <td>肤色（色相 50° ± 35°）</td>
+      <td>彩度 +10%，L* +2.0</td>
+    </tr>
+    <tr>
+      <td>绿色（135° ± 55°）</td>
+      <td>彩度 -8%，色相 -7°（转向橄榄）</td>
+    </tr>
+    <tr>
+      <td>天空（275° ± 55°）</td>
+      <td>彩度 +12%，色相不偏移</td>
+    </tr>
+    <tr>
+      <td>高光彩度</td>
+      <td>L* 72 → 96 逐步降低，最多 -35%（让白色呈柔和奶白）</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/film-simulation-notes/grade_kodak_5207.jpg" alt="5207 二次调色前后" /></p>
+
+<h2 id="强度为什么只混-80">强度为什么只混 80%</h2>
+
+<p>这里标称的“强度 100%”，实际是把 LUT 与原色按 0.8 混合：</p>
+
+\[out = in + (LUT(in) - in) \times strength \times 0.8\]
+
+<p>原因很直接：<strong>满强度的对比太硬了。</strong> 所有胶卷共用这一个系数和同一套默认值，没有按胶卷区分：默认强度 100%、颗粒 70%、自动白平衡开，曝光 / 对比 / 饱和 / 光晕 / 柔光 / 锐化均为 0。</p>
+
+<p><img src="/assets/img/film-simulation-notes/strength.jpg" alt="强度 0–100% 的差别（G200）" /></p>
+
+<p>混合是在 CPU 上直接对表做的，得到的浮点 cube 按 1% 一档缓存，最多留 12 份。</p>
+
+<p><strong>下文所有“实测”数字和颜色配图，都按默认强度（LUT 混合 80%）、不加颗粒计算。</strong></p>
+
+<h1 id="光晕lut-做不了的事">光晕：LUT 做不了的事</h1>
+
+<p>LUT 是逐像素映射，<strong>一个像素的输出只由它自己决定</strong>，做不出向周围扩散的光。所以光晕必须是单独的空间处理。模糊半径都按照片短边的比例给，取景、预览和全尺寸导出看到的光晕大小才会一致。</p>
+
+<h2 id="c800t-的固有光晕">C800T 的固有光晕</h2>
+
+<p>CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射回来，让周围的红色层再次曝光。这 22 款里只有它带这个效果。</p>
+
+<p><img src="/assets/img/film-simulation-notes/flow_halation.png" alt="C800T 光晕流程" /></p>
+
+<p>几个细节值得说一下：</p>
+
+<ul>
+  <li><strong>高光要从套 LUT 之前的画面里找</strong>。胶片 LUT 会压缩高光，套完再找就不准了。</li>
+  <li><strong>取 RGB 三通道最大值而不是亮度</strong>，这样彩色灯和霓虹招牌也能发光。</li>
+  <li><strong>0.80 起泛、0.99 全泛，再平方</strong>：灯和过曝的窗户会发光，白纸和白墙几乎不会。</li>
+  <li><strong>先膨胀再腐蚀</strong>，把高光里的细小暗部填掉，白色标签上的字才不会被红光糊住。</li>
+  <li><strong>从模糊结果里减掉高光本体</strong>，只保留溢出去的光，否则光源自己会变成粉色。</li>
+  <li>两层模糊分别是贴边的橙红色细环（短边 0.6%）和更宽、更淡的红色泛光（短边 2.2%）。</li>
+</ul>
+
+<p><img src="/assets/img/film-simulation-notes/halation.jpg" alt="C800T 光晕对比" /></p>
+
+<p>强度跟随胶片强度（默认 1.0，这里<strong>不乘 0.8</strong>），取景里也能看到。</p>
+
+<h2 id="手动光晕和柔光">手动光晕和柔光</h2>
+
+<p>除此之外还有两个手动调节的效果，对任何胶卷都适用，默认为 0：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>效果</th>
+      <th>取光阈值（亮度）</th>
+      <th>模糊半径</th>
+      <th>颜色与叠加</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>柔光</td>
+      <td>&gt; 0.6，再乘原色</td>
+      <td>短边 2.5%</td>
+      <td>保持光源本色，滤色叠加</td>
+    </tr>
+    <tr>
+      <td>光晕</td>
+      <td>&gt; 0.75</td>
+      <td>短边 1.2%</td>
+      <td>R × 2.2、G × 0.70、B × 0.18（均再乘调节值），滤色叠加</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>它们和 C800T 的固有光晕是两套独立实现，也要简单一些：按亮度取光、不扣除高光本体。这里有一个明显的局限，<strong>大面积白色区域上的深色细节会被染色或冲淡。</strong></p>
+
+<p><img src="/assets/img/film-simulation-notes/glow_sliders.jpg" alt="固有光晕与手动效果对比" /></p>
+
+<h1 id="颗粒测出来而不是随手加噪声">颗粒：测出来，而不是随手加噪声</h1>
+
+<p>做法是对每款胶卷档案，用 spektrafilm 模拟一组纯灰色块（像素尺寸按 35 mm 画幅扫成 4000 px 宽来设定），在 13 个灰度级上量出两样东西（下文的“实测 σ”和“实测相关系数”都指这里，量的是模拟输出，不是实物胶片扫描）：</p>
+
+<ol>
+  <li>各通道噪声的标准差随明暗怎么变，插值成 17 个点的曲线；</li>
+  <li>中间调里三个通道噪声之间的相关系数。</li>
+</ol>
+
+<p>渲染时按像素当前值查表得到噪声幅度，再叠到画面上。</p>
+
+<p><img src="/assets/img/film-simulation-notes/grain_curves.png" alt="各胶卷颗粒曲线" /></p>
+
+<h2 id="让三个通道按实测的方式相关">让三个通道按实测的方式相关</h2>
+
+<p>三个通道的噪声既不是完全独立的，也不是同一份。做法是取三路独立的单位方差噪声 \(n = (a, b, c)^T\)，对该胶卷实测的相关矩阵做 Cholesky 分解，再用分解出的下三角矩阵去混合：</p>
+
+\[R = \begin{pmatrix} 1 &amp; r_{rg} &amp; r_{rb} \\ r_{rg} &amp; 1 &amp; r_{gb} \\ r_{rb} &amp; r_{gb} &amp; 1 \end{pmatrix} = L L^T, \qquad n' = L\,n\]
+
+<p>混合后每一路仍是单位方差，两两相关系数正好是 \(r_{rg}\)、\(r_{rb}\)、\(r_{gb}\)。再各自乘上该通道曲线查出的幅度，于是<strong>各通道保持实测曲线上的强度，两两相关系数等于实测值</strong>。以 UltraMax 400 为例，rg 0.188、rb -0.057、gb 0.379。</p>
+
+<p>这里要注意，分解之后<strong>不能再往通道里混别的噪声</strong>，否则强度和相关系数都会偏离实测值。</p>
+
+<p>实测的通道相关性整体偏低（23 份档案里 rg 为 0.11–0.32、rb 为 -0.08–0.08、gb 为 0.13–0.39），所以颗粒带有明显的彩色成分，而不是近似黑白的纹理。用成像代码在中灰块上回测，各通道 σ 与目标一致，相关系数偏差不超过 0.012（来自 8 位取整）。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>环节</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>强度</td>
+      <td>实测 σ × 滑杆 × 0.3</td>
+    </tr>
+    <tr>
+      <td>小图补偿</td>
+      <td>× min(4000 / 长边, 1.5)，像素越少颗粒越明显</td>
+    </tr>
+    <tr>
+      <td>噪声纹理</td>
+      <td>1024×1024 高斯白噪声，做一次 3 点模糊（邻点权重 0.34）</td>
+    </tr>
+    <tr>
+      <td>随机种子</td>
+      <td>每张照片一个，随调色参数保存</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>胶片颗粒接近像素大小，所以白噪声只做很轻的模糊（相邻像素相关约 0.4）。种子随参数一起保存，<strong>同一张照片重新显影，颗粒纹理不会变</strong>。</p>
+
+<p><img src="/assets/img/film-simulation-notes/grain_mid.png" alt="中灰颗粒强度排序" /></p>
+
+<p>纯灰块实际渲染结果，最近邻放大 5 倍（默认 70%，4000 px 宽）：</p>
+
+<p><img src="/assets/img/film-simulation-notes/grain_crops.jpg" alt="颗粒实际渲染" /></p>
+
+<p>整体规律：四款反转片的颗粒远细于负片，FJ400、FJC200 和 PT800+2 最粗。</p>
+
+<h1 id="烘焙结果总览">烘焙结果总览</h1>
+
+<p>同一张合成场景和同一张色卡，过一遍 22 款胶片，外加不套胶片的原色（图中标为 Toari）。原图如下：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>合成场景</th>
+      <th>合成夜景</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><img src="/assets/img/film-simulation-notes/sample_day.jpg" alt="合成场景原图" /></td>
+      <td><img src="/assets/img/film-simulation-notes/sample_night.jpg" alt="合成夜景原图" /></td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/film-simulation-notes/contact_day.jpg" alt="合成场景过全部胶卷" /></p>
+
+<p><img src="/assets/img/film-simulation-notes/contact_chart.jpg" alt="色卡过全部胶卷" /></p>
+
+<p>中灰色偏在 a* / b* 平面上的分布，可以一眼看出各款的冷暖走向：</p>
+
+<p><img src="/assets/img/film-simulation-notes/cast_map.png" alt="中灰色偏分布" /></p>
+
+<p>反差、彩度和黑白场。其中“中间调对比”是输入灰度 0.35 到 0.65 之间的 L* 差相对原图的比值，“平均彩度”是色卡彩色色块的 Lab 彩度总和相对原图的比值：</p>
+
+<p><img src="/assets/img/film-simulation-notes/tone_chroma.png" alt="反差、彩度、黑白场" /></p>
+
+<p>各通道灰阶曲线。高于 0 表示该通道被提亮，<strong>三条线分开的地方就是色偏所在的影调</strong>：</p>
+
+<p><img src="/assets/img/film-simulation-notes/grey_curves.png" alt="各通道灰阶曲线" /></p>
+
+<h2 id="烘焙参数">烘焙参数</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>底层数据</th>
+      <th>输出</th>
+      <th style="text-align: right">a*</th>
+      <th style="text-align: right">b*</th>
+      <th style="text-align: right">反差</th>
+      <th style="text-align: right">DIR</th>
+      <th style="text-align: center">近似</th>
+      <th style="text-align: center">二次调色</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>Kodak UltraMax 400</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1.5</td>
+      <td style="text-align: right">7</td>
+      <td style="text-align: right">1.08</td>
+      <td style="text-align: right">1.2</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">有</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>Kodak Gold 200</td>
+      <td>Kodak Supra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">5</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">是</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>Kodak Gold 200</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">12</td>
+      <td style="text-align: right">1.04</td>
+      <td style="text-align: right">1.15</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>Kodak Ektar 100</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1.08</td>
+      <td style="text-align: right">1.25</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>Fujifilm Superia X-TRA 400</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.15</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>Fujifilm C200</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-7</td>
+      <td style="text-align: right">-3</td>
+      <td style="text-align: right">0.92</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>Fujifilm Pro 400H</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-5</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT400</td>
+      <td>Kodak Portra 400</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1.5</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">0.92</td>
+      <td style="text-align: right">0.9</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>Kodak Portra 160</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.84</td>
+      <td style="text-align: right">0.75</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>Kodak Portra 800</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">7</td>
+      <td style="text-align: right">0.96</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>Kodak Portra 800（增感 +1 档案）</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">8</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>Kodak Portra 800（增感 +2 档案）</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">2</td>
+      <td style="text-align: right">4</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">0.75</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>C800T</td>
+      <td>Kodak Vision3 500T</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">-2</td>
+      <td style="text-align: right">-11</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">是</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>Kodak Vision3 250D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">有</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>Kodak Vision3 500T</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">-3</td>
+      <td style="text-align: right">-7</td>
+      <td style="text-align: right">0.94</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>Kodak Vision3 50D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>Kodak Vision3 200T</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">0.98</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>Kodak Verita 200D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">2</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>VLV100</td>
+      <td>Fujifilm Velvia 100</td>
+      <td>扫描</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>Fujifilm Provia 100F</td>
+      <td>扫描</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>Kodak Ektachrome 100</td>
+      <td>扫描</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>Kodak Kodachrome 64</td>
+      <td>扫描</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">6</td>
+      <td style="text-align: right">1.04</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+  </tbody>
+</table>
+
+<h1 id="逐款观察">逐款观察</h1>
+
+<p>每张配图包含：左右对半的原图与胶片对比（场景、色卡与灰阶）、各通道灰阶曲线、色相偏移和饱和度随输入色相的变化（用 HSV 饱和度 0.55、明度 0.70 的色环采样）。</p>
+
+<p>色块表中的数值是相对原图的变化，依次为 ΔL*（明度）/ 彩度 / 色相角度。彩度变化包含整体色偏的贡献，所以暖调胶卷的肤色彩度会涨很多。</p>
+
+<h2 id="原色图中标为-toari">原色（图中标为 Toari）</h2>
+
+<p><img src="/assets/img/film-simulation-notes/sample_chart.jpg" alt="原图色卡" /></p>
+
+<p>原色不加载 LUT，强度对它没有作用。白平衡、色温等调整仍然生效，<strong>颗粒也照样会加</strong>（默认档案的数值与 Portra 400 完全相同）。</p>
+
+<h2 id="负片--日常彩色卷">负片 · 日常彩色卷</h2>
+
+<p>日常负片之间的差别主要在色偏方向和中间调反差：Kodak 几款偏暖，Fujifilm 几款偏青绿。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>8 / 9 / 18</td>
+      <td>247 / 247 / 236</td>
+      <td>a* +1.3 / b* +5.8</td>
+      <td style="text-align: right">100%</td>
+      <td style="text-align: right">110%</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>2 / 2 / 14</td>
+      <td>253 / 253 / 238</td>
+      <td>a* +2.5 / b* +4.1</td>
+      <td style="text-align: right">123%</td>
+      <td style="text-align: right">106%</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>2 / 2 / 14</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +0.9 / b* +10.0</td>
+      <td style="text-align: right">125%</td>
+      <td style="text-align: right">110%</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>2 / 2 / 14</td>
+      <td>253 / 249 / 250</td>
+      <td>a* +2.5 / b* +2.5</td>
+      <td style="text-align: right">126%</td>
+      <td style="text-align: right">120%</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>3 / 14 / 23</td>
+      <td>253 / 253 / 245</td>
+      <td>a* -3.1 / b* +0.8</td>
+      <td style="text-align: right">137%</td>
+      <td style="text-align: right">120%</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>3 / 11 / 19</td>
+      <td>247 / 253 / 250</td>
+      <td>a* -5.6 / b* -2.4</td>
+      <td style="text-align: right">128%</td>
+      <td style="text-align: right">107%</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>3 / 10 / 16</td>
+      <td>248 / 253 / 250</td>
+      <td>a* -4.4 / b* -0.9</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">93%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>+0.8 / +83% / +4°</td>
+      <td>+4.3 / +30% / -3°</td>
+      <td>+2.5 / +20% / -12°</td>
+      <td>+4.4 / +10% / +10°</td>
+      <td>-4.8 / -8% / -13°</td>
+      <td>+5.6 / -3% / -4°</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>+6.7 / +69% / -2°</td>
+      <td>+7.4 / -2% / -5°</td>
+      <td>+0.2 / +29% / -16°</td>
+      <td>-0.5 / +13% / +10°</td>
+      <td>-2.3 / -6% / -13°</td>
+      <td>+3.3 / -17% / -10°</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>+3.4 / +98% / +6°</td>
+      <td>+5.1 / +4% / -12°</td>
+      <td>-2.0 / +30% / -14°</td>
+      <td>-0.3 / +17% / +11°</td>
+      <td>-3.7 / -6% / -15°</td>
+      <td>+2.3 / -10% / -8°</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>-2.9 / +109% / +0°</td>
+      <td>+1.2 / +67% / -2°</td>
+      <td>-4.3 / +26% / -10°</td>
+      <td>-0.9 / +17% / +10°</td>
+      <td>-5.3 / -7% / -18°</td>
+      <td>+2.5 / +7% / -5°</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>+5.0 / +82% / +12°</td>
+      <td>+1.6 / +54% / -2°</td>
+      <td>+3.9 / +56% / -1°</td>
+      <td>-0.8 / +10% / +7°</td>
+      <td>+4.4 / -4% / -2°</td>
+      <td>-4.2 / +15% / +3°</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>+8.2 / +7% / +11°</td>
+      <td>+6.3 / +28% / -14°</td>
+      <td>+3.8 / +44% / +3°</td>
+      <td>-1.5 / +5% / +6°</td>
+      <td>+3.3 / -5% / -4°</td>
+      <td>-1.8 / -6% / -4°</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>+7.4 / -19% / +12°</td>
+      <td>+7.9 / +1% / -16°</td>
+      <td>+4.8 / +20% / -0°</td>
+      <td>-1.0 / -4% / +4°</td>
+      <td>+3.4 / -10% / -4°</td>
+      <td>+1.3 / -23% / -12°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性；σ 按默认 70%、长边 4000 px 计，单位为 8 位码值）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.188、rb -0.057、gb 0.379</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387；数据取自 Kodak Gold 200</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.191、rb -0.052、gb 0.371</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>2.5 / 2.1 / 3.1 码值；通道相关 rg 0.128、rb -0.04、gb 0.331</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>2.0 / 1.8 / 3.0 码值；通道相关 rg 0.109、rb -0.06、gb 0.319</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>1.8 / 1.3 / 2.0 码值；通道相关 rg 0.127、rb -0.037、gb 0.313</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="um400--kodak-ultramax-400">UM400 · Kodak UltraMax 400</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_ultramax_400.jpg" alt="UM400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：中间调对比与原图持平（全部胶卷里最平），黑场偏高、白场偏低，暖而偏黄。适合反差大的日常街拍、室内暖光，想要柔和不死黑时。</p>
+
+<h3 id="cp200--kodak-colorplus-200">CP200 · Kodak ColorPlus 200</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_colorplus_200.jpg" alt="CP200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暖、略偏品红，中间调对比比 G200 略低一点，黄味约为 G200 的四成。适合人像与生活记录里想要温和暖调的场合。</p>
+
+<h3 id="g200--kodak-gold-200">G200 · Kodak Gold 200</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_gold_200.jpg" alt="G200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里中灰最黄，暗部偏蓝黄分离明显，对比偏高。适合晴天、黄昏和想强调金黄色的画面；白色物体会明显发黄。</p>
+
+<h3 id="ekt100--kodak-ektar-100">EKT100 · Kodak Ektar 100</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_ektar_100.jpg" alt="EKT100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：彩度与 FJ400 并列最高（色卡平均约 120%），反差也高，中间调压暗。适合风光、建筑、色块鲜明的题材；人像肤色彩度会加倍左右，偏红橙。</p>
+
+<h3 id="fj400--fujifilm-superia-x-tra-400">FJ400 · Fujifilm Superia X-TRA 400</h3>
+
+<p><img src="/assets/img/film-simulation-notes/fuji_400.jpg" alt="FJ400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青绿、彩度高、反差高，黑场的蓝绿抬起明显，颗粒偏粗。适合阴天街景、植物、想要“富士绿”的画面。</p>
+
+<h3 id="fjc200--fujifilm-c200">FJC200 · Fujifilm C200</h3>
+
+<p><img src="/assets/img/film-simulation-notes/fuji_c200.jpg" alt="FJC200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：负片里偏绿偏青最强的一款，中间调明显提亮。适合树荫、水边、清爽的夏日画面；肤色会被提亮并转向黄。</p>
+
+<h3 id="pro400h--fujifilm-pro-400h">PRO400H · Fujifilm Pro 400H</h3>
+
+<p><img src="/assets/img/film-simulation-notes/fuji_pro_400h.jpg" alt="PRO400H 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青绿、中间调最亮之一、彩度低于原图，对比温和。适合高调人像、白色背景和清淡的日系画面。</p>
+
+<h2 id="负片--portra-人像卷">负片 · Portra 人像卷</h2>
+
+<p>Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单独的档案（push1 / push2），增感效果来自档案本身。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>2 / 2 / 12</td>
+      <td>253 / 253 / 249</td>
+      <td>a* +1.3 / b* +2.5</td>
+      <td style="text-align: right">119%</td>
+      <td style="text-align: right">99%</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>2 / 2 / 10</td>
+      <td>247 / 253 / 253</td>
+      <td>a* +0.9 / b* -0.9</td>
+      <td style="text-align: right">115%</td>
+      <td style="text-align: right">88%</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>2 / 2 / 12</td>
+      <td>253 / 253 / 244</td>
+      <td>a* +2.6 / b* +6.0</td>
+      <td style="text-align: right">119%</td>
+      <td style="text-align: right">104%</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>2 / 2 / 19</td>
+      <td>252 / 251 / 242</td>
+      <td>a* +2.4 / b* +6.2</td>
+      <td style="text-align: right">135%</td>
+      <td style="text-align: right">116%</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>2 / 2 / 18</td>
+      <td>253 / 251 / 249</td>
+      <td>a* +1.8 / b* +3.0</td>
+      <td style="text-align: right">139%</td>
+      <td style="text-align: right">106%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>+5.5 / +23% / +1°</td>
+      <td>+7.6 / +5% / -6°</td>
+      <td>+0.7 / +12% / -21°</td>
+      <td>-1.0 / +3% / +5°</td>
+      <td>-1.7 / -7% / -12°</td>
+      <td>+4.7 / -20% / -13°</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>+5.9 / -11% / -1°</td>
+      <td>+9.1 / +2% / -6°</td>
+      <td>+1.8 / -8% / -19°</td>
+      <td>+0.6 / -6% / +3°</td>
+      <td>-1.2 / -12% / -12°</td>
+      <td>+8.2 / -26% / -17°</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>+5.4 / +51% / +3°</td>
+      <td>+6.4 / -0% / -4°</td>
+      <td>+0.8 / +19% / -20°</td>
+      <td>-0.4 / +10% / +8°</td>
+      <td>-1.8 / -6% / -12°</td>
+      <td>+2.5 / -12% / -8°</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>-0.5 / +110% / +5°</td>
+      <td>-0.3 / +44% / -4°</td>
+      <td>-3.9 / +24% / -6°</td>
+      <td>-0.9 / +11% / +9°</td>
+      <td>-2.2 / -8% / -12°</td>
+      <td>-1.2 / +12% / -1°</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>+4.6 / +59% / +3°</td>
+      <td>+3.1 / +27% / -7°</td>
+      <td>-3.8 / +13% / -9°</td>
+      <td>-2.3 / +4% / +8°</td>
+      <td>-2.7 / -8% / -14°</td>
+      <td>-1.9 / -6% / -4°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性；σ 按默认 70%、长边 4000 px 计，单位为 8 位码值）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>1.8 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.049、gb 0.367</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>1.5 / 1.1 / 2.0 码值；通道相关 rg 0.155、rb -0.064、gb 0.355</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.053、gb 0.369</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>2.2 / 1.4 / 2.4 码值；通道相关 rg 0.202、rb -0.046、gb 0.365</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>2.6 / 1.6 / 2.9 码值；通道相关 rg 0.205、rb -0.053、gb 0.386</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="pt400--kodak-portra-400">PT400 · Kodak Portra 400</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_portra_400.jpg" alt="PT400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻微暖调、彩度接近原图、中间调提亮，蓝色被压淡。通用性最好，适合人像与旅行记录。</p>
+
+<h3 id="pt160--kodak-portra-160">PT160 · Kodak Portra 160</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_portra_160.jpg" alt="PT160 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：接近中性略冷、彩度低（约 88%）、暗部几乎不压深。适合影棚感、柔光人像和浅色场景。</p>
+
+<h3 id="pt800--kodak-portra-800">PT800 · Kodak Portra 800</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_portra_800.jpg" alt="PT800 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：比 PT400 明显更暖更黄，彩度略高。适合室内暖光和傍晚。</p>
+
+<h3 id="pt8001--portra-800-增感一档">PT800+1 · Portra 800 增感一档</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_portra_800_push1.jpg" alt="PT800+1 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暗部明显压深、反差和彩度上升，中间调变暗。适合想要更“硬”的夜间暖光画面。</p>
+
+<h3 id="pt8002--portra-800-增感两档">PT800+2 · Portra 800 增感两档</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_portra_800_push2.jpg" alt="PT800+2 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里中间调对比最高，但因烘焙时把 DIR 成色剂压到 0.75，彩度和暖度反而低于 +1。颗粒也明显变粗。适合强反差、颗粒感题材。</p>
+
+<h3 id="portra-系列横向对比">Portra 系列横向对比</h3>
+
+<p><img src="/assets/img/film-simulation-notes/family_portra.png" alt="Portra 160 / 400 / 800" /></p>
+
+<p><img src="/assets/img/film-simulation-notes/family_portra800.png" alt="Portra 800 增感三档" /></p>
+
+<h2 id="电影卷">电影卷</h2>
+
+<p>除 C800T 外，这几款都印在 Kodak 2383（电影放映正片）上，而不是照片相纸。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>2 / 2 / 14</td>
+      <td>236 / 252 / 252</td>
+      <td>a* -1.6 / b* -9.8</td>
+      <td style="text-align: right">121%</td>
+      <td style="text-align: right">102%</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>10 / 12 / 11</td>
+      <td>246 / 245 / 236</td>
+      <td>a* +0.6 / b* +1.0</td>
+      <td style="text-align: right">107%</td>
+      <td style="text-align: right">84%</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>2 / 4 / 4</td>
+      <td>252 / 253 / 248</td>
+      <td>a* -2.6 / b* -6.1</td>
+      <td style="text-align: right">113%</td>
+      <td style="text-align: right">86%</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>2 / 8 / 2</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +0.0 / b* +0.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">100%</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>2 / 5 / 3</td>
+      <td>253 / 253 / 243</td>
+      <td>a* -0.9 / b* -3.4</td>
+      <td style="text-align: right">113%</td>
+      <td style="text-align: right">95%</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>2 / 10 / 4</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +1.8 / b* +2.5</td>
+      <td style="text-align: right">115%</td>
+      <td style="text-align: right">101%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>+0.9 / -29% / +3°</td>
+      <td>+2.3 / +56% / +0°</td>
+      <td>-2.9 / +3% / -4°</td>
+      <td>-6.3 / -9% / +5°</td>
+      <td>-3.7 / -10% / -7°</td>
+      <td>+0.1 / +6% / -3°</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>+7.0 / +11% / +3°</td>
+      <td>+6.4 / -8% / -11°</td>
+      <td>+2.9 / -7% / -15°</td>
+      <td>+0.8 / -12% / +5°</td>
+      <td>-2.1 / -23% / -10°</td>
+      <td>+2.9 / -30% / -12°</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>+4.6 / -38% / +2°</td>
+      <td>+6.3 / +13% / -8°</td>
+      <td>+1.1 / -4% / +2°</td>
+      <td>-3.8 / -20% / +2°</td>
+      <td>-2.3 / -14% / -6°</td>
+      <td>+3.0 / -24% / -12°</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>+4.7 / +27% / +5°</td>
+      <td>+3.9 / +16% / -5°</td>
+      <td>+0.5 / +22% / -9°</td>
+      <td>-3.7 / -4% / +7°</td>
+      <td>-1.4 / -6% / -11°</td>
+      <td>-0.7 / -22% / -9°</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>+4.5 / -16% / +3°</td>
+      <td>+5.1 / +15% / -3°</td>
+      <td>+1.2 / +15% / -9°</td>
+      <td>-4.3 / -13% / +4°</td>
+      <td>-1.5 / -7% / -9°</td>
+      <td>+0.9 / -18% / -8°</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>+4.0 / +41% / +4°</td>
+      <td>+4.1 / +10% / -5°</td>
+      <td>-0.8 / +28% / -16°</td>
+      <td>-5.1 / -3% / +7°</td>
+      <td>-3.6 / -6% / -14°</td>
+      <td>+0.0 / -28% / -12°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性；σ 按默认 70%、长边 4000 px 计，单位为 8 位码值）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373；数据取自 Vision3 500T，与 5219 相同</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>2.0 / 1.4 / 2.1 码值；通道相关 rg 0.276、rb -0.014、gb 0.312</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>1.7 / 1.1 / 1.7 码值；通道相关 rg 0.284、rb 0.021、gb 0.3</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>1.8 / 1.2 / 1.8 码值；通道相关 rg 0.287、rb -0.002、gb 0.309</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>1.8 / 1.1 / 1.8 码值；通道相关 rg 0.231、rb 0.015、gb 0.275</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="c800t--cinestill-800t">C800T · CineStill 800T</h3>
+
+<p><img src="/assets/img/film-simulation-notes/cinestill_800t.jpg" alt="C800T 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里最冷最蓝，高光带红色光晕。适合夜景、霓虹、钨丝灯；日光下整体发蓝。</p>
+
+<h3 id="5207--kodak-vision3-250d">5207 · Kodak Vision3 250D</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_5207.jpg" alt="5207 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：黑场抬起、高光收得最多、彩度低（约 84%），整体柔而灰，绿色转向橄榄。适合想要低饱和电影感的日间场景。</p>
+
+<h3 id="5219--kodak-vision3-500t">5219 · Kodak Vision3 500T</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_5219.jpg" alt="5219 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青蓝、彩度低，肤色彩度降得最多（人像会偏苍白）。适合夜景和冷调叙事画面。</p>
+
+<h3 id="5203--kodak-vision3-50d">5203 · Kodak Vision3 50D</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_5203.jpg" alt="5203 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：中灰几乎中性，暗部偏绿、高光偏黄，彩度与原图持平。适合日光下的通用电影感。</p>
+
+<h3 id="5213--kodak-vision3-200t">5213 · Kodak Vision3 200T</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_5213.jpg" alt="5213 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻度冷调，强度约为 5219 的一半多。适合阴天、室内与傍晚的冷调画面。</p>
+
+<h3 id="v200d--kodak-verita-200d">V200D · Kodak Verita 200D</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_verita_200d.jpg" alt="V200D 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻度暖、略偏品红，暗部偏绿，红色压深。适合日光人像与带暖意的电影感。</p>
+
+<h2 id="反转片幻灯片">反转片（幻灯片）</h2>
+
+<p>反转片没有打印环节，直接扫描，色偏是在表上加的。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>2 / 2 / 12</td>
+      <td>252 / 253 / 250</td>
+      <td>a* +2.4 / b* +0.8</td>
+      <td style="text-align: right">125%</td>
+      <td style="text-align: right">103%</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>2 / 2 / 6</td>
+      <td>253 / 253 / 251</td>
+      <td>a* -0.0 / b* -0.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">85%</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>7 / 2 / 3</td>
+      <td>252 / 252 / 250</td>
+      <td>a* -0.8 / b* -3.2</td>
+      <td style="text-align: right">114%</td>
+      <td style="text-align: right">88%</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>12 / 6 / 2</td>
+      <td>253 / 253 / 240</td>
+      <td>a* +2.4 / b* +4.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">91%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>+7.0 / +12% / +8°</td>
+      <td>+3.1 / +16% / +5°</td>
+      <td>+1.9 / +28% / -9°</td>
+      <td>-5.1 / +0% / -0°</td>
+      <td>+4.7 / -6% / -2°</td>
+      <td>-3.6 / -8% / -1°</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>+8.2 / -13% / +7°</td>
+      <td>+4.6 / -5% / -6°</td>
+      <td>+2.9 / -9% / +2°</td>
+      <td>+0.9 / -10% / +1°</td>
+      <td>+4.0 / -16% / -3°</td>
+      <td>-0.3 / -26% / -10°</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>+6.2 / -22% / +8°</td>
+      <td>+4.4 / +14% / -6°</td>
+      <td>+2.5 / -5% / -4°</td>
+      <td>-2.5 / -14% / -4°</td>
+      <td>+3.3 / -13% / -4°</td>
+      <td>-0.7 / -20% / -13°</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>+5.3 / +9% / +1°</td>
+      <td>+5.5 / -38% / -6°</td>
+      <td>+3.6 / +24% / -12°</td>
+      <td>-6.2 / -3% / -0°</td>
+      <td>+3.1 / -11% / -6°</td>
+      <td>+0.3 / -34% / -6°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性；σ 按默认 70%、长边 4000 px 计，单位为 8 位码值）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>0.8 / 0.7 / 1.0 码值；通道相关 rg 0.16、rb -0.083、gb 0.125</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>0.8 / 0.6 / 0.8 码值；通道相关 rg 0.317、rb 0.075、gb 0.327</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>0.8 / 0.7 / 1.1 码值；通道相关 rg 0.289、rb -0.077、gb 0.253</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>0.7 / 0.7 / 0.9 码值；通道相关 rg 0.208、rb -0.022、gb 0.291</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="vlv100--fujifilm-velvia-100">VLV100 · Fujifilm Velvia 100</h3>
+
+<p><img src="/assets/img/film-simulation-notes/fuji_velvia_100.jpg" alt="VLV100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：反转片里反差最高，略偏品红，红蓝压深、黄提亮。适合风光与日出日落。注意这套实现里的版本彩度只比原图高约 3%，并不浓艳。</p>
+
+<h3 id="prv100--fujifilm-provia-100f">PRV100 · Fujifilm Provia 100F</h3>
+
+<p><img src="/assets/img/film-simulation-notes/fuji_provia_100f.jpg" alt="PRV100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：最接近中性的一款，彩度偏低，中间调提亮，颗粒极细。适合想保留原色、只要一点胶片影调的场景。</p>
+
+<h3 id="e100--kodak-ektachrome-100">E100 · Kodak Ektachrome 100</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_ektachrome_100.jpg" alt="E100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏冷、彩度偏低、颗粒极细。适合清冷通透的风景与建筑。</p>
+
+<h3 id="k64--kodak-kodachrome-64">K64 · Kodak Kodachrome 64</h3>
+
+<p><img src="/assets/img/film-simulation-notes/kodak_kodachrome_64.jpg" alt="K64 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暖、黑场偏红、蓝色彩度大幅降低（蓝天变淡发灰），红色压深。适合复古旅行感。</p>
+
+<h1 id="总结">总结</h1>
+
+<p>回头看这条链路，几个取舍比具体参数更值得记：</p>
+
+<ul>
+  <li><strong>能逐像素表达的放进 LUT，不能的单独做。</strong> 颜色和影调进 LUT，取景和成片天然一致；光晕和颗粒依赖邻域或随机性，只能放在后面。</li>
+  <li><strong>物理模拟给出底子，风格需要另外定。</strong> 模拟会把灰校到中性，胶卷之间的差别要靠色偏、反差和 DIR 再拉开，个别款还需要二次调色。</li>
+  <li><strong>取景为实时性做了减法。</strong> 不做自动白平衡估计、不叠颗粒，代价是取景和成片有肉眼可见的可能差异。</li>
+</ul>
+
+<p>局限同样明显：LUT 拿到的是相机已经处理过的 sRGB 画面，并不是胶片实际面对的场景光；CP200 和 C800T 是代用档案的近似；本文的样张都是合成图，实拍效果需要另行评估。</p>
+
+<h1 id="署名与许可">署名与许可</h1>
+
+<p>LUT、颗粒数据以及本文中由它们生成的图表和样张：</p>
+
+<blockquote>
+  <p>Derived from spektrafilm by Andrea Volpato
+<a href="https://github.com/andreavolpato/spektrafilm">https://github.com/andreavolpato/spektrafilm</a>
+Licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+Modified by Desgard Duan.</p>
+</blockquote>
+
+<p>修改内容：按上文所述的参数烘焙为 sRGB 输入输出的 33³ 查找表（放大机滤色片偏移、密度曲线 gamma、DIR 成色剂用量），重映射黑白场并降低灰轴反差，反转片在表上添加色偏，UM400 与 5207 做二次调色，颗粒参数由模拟结果测得。文中胶卷名称是各厂商的商标，仅用于说明模拟对象。</p>
+
+<h1 id="参考链接">参考链接</h1>
+
+<ul>
+  <li><a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a></li>
+  <li><a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons 署名-相同方式共享 4.0</a></li>
+</ul>
+
+<style>
+.article__content table { display: block; overflow-x: auto; }
+.article__content .MJXc-display, .article__content .MathJax_Display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+</style>
+
+</div><section class="article__sharing d-print-none"><!-- Addthis BEGIN --><script type="text/javascript"
+    src="//s7.addthis.com/js/300/addthis_widget.js#pubid=ra-5f49bfe5e9a6234f"></script>
+  <div class="addthis_inline_share_toolbox addthis_default_style"></div><!-- Addthis END -->
+</section><div class="d-print-none"><footer class="article__footer"><meta itemprop="dateModified" content="2026-12-13T00:00:00-08:00"><!-- start custom article footer snippet -->
+
+<!-- end custom article footer snippet -->
+</footer>
+<img src="/assets/qrcode.png" width="80%"/><div class="article__section-navigator clearfix"><div class="previous"><span>PREVIOUS</span><a href="/2023/06/21/what's_new_in_swfit_2023.html">WWDC23 - What's new in Swift</a></div></div></div>
+  
+</div>
+
+<script>(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    $(function() {
+      var $this ,$scroll;
+      var $articleContent = $('.js-article-content');
+      var hasSidebar = $('.js-page-root').hasClass('layout--page--sidebar');
+      var scroll = hasSidebar ? '.js-page-main' : 'html, body';
+      $scroll = $(scroll);
+
+      $articleContent.find('.highlight').each(function() {
+        $this = $(this);
+        $this.attr('data-lang', $this.find('code').attr('data-lang'));
+      });
+      $articleContent.find('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]').each(function() {
+        $this = $(this);
+        $this.append($('<a class="anchor d-print-none" aria-hidden="true"></a>').html('<i class="fas fa-anchor"></i>'));
+      });
+      $articleContent.on('click', '.anchor', function() {
+        $scroll.scrollToAnchor('#' + $(this).parent().attr('id'), 400);
+      });
+    });
+  });
+})();
+</script>
+
+</div><section class="page__comments d-print-none"><style type="text/css">
+		.gitalk-wrapper .gt-header-textarea {
+			color: #333 !important;
+		}
+	</style><div class="gitalk-wrapper" id="js-gitalk-container"></div>
+	<script>
+		window.Lazyload.css('https://cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.css');
+		var url = "/2026/12/13/film-simulation-notes.html";
+		var key = url.split("/").pop();
+		key = key.substring(0, key.length - 5);
+		console.log("key", key);
+
+		var repo = 'desgard.github.com';
+
+		// 复用评论
+		var current_repo = '';
+		var current_key = '';
+		if (current_repo && current_repo !== '') {
+			repo = current_repo;
+		}
+		if (current_key && current_key !== '') {
+			key = current_key;
+		}
+
+		if (key !== "" && '' !== 'ban') {
+			window.Lazyload.js('https://cdn.jsdelivr.net/npm/gitalk@1/dist/gitalk.min.js', function() {
+				var gitalk = new Gitalk({
+					clientID: 'e2612df42f3f2a83e71c',
+					clientSecret: 'ad17bb24a3dba73607ec340ba593acba91414d99',
+					repo: repo,
+					owner: 'Desgard',
+					admin: ['Desgard'],
+					id: key,
+					distractionFreeMode: false
+				});
+				gitalk.render('js-gitalk-container');
+			});
+		}
+		
+		
+	</script></section></article><!-- start custom main bottom snippet -->
+<!-- end custom main bottom snippet -->
+</div>
+            </div></div></div><div class="page__footer d-print-none">
+<footer class="footer py-4 js-page-footer">
+  <div class="main"><div itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="name" content="冬瓜"><meta itemprop="url" content="https://www.desgard.com"><meta itemprop="description" content="I write more code to write less."><div class="footer__author-links"><div class="author-links">
+  <ul class="menu menu--nowrap menu--inline"><link itemprop="url" href="https://www.desgard.com"><li title="Send me an Email.">
+      <a class="button button--circle mail-button" itemprop="email" href="mailto:gua@desgard.com" target="_blank">
+        <i class="fas fa-envelope"></i>
+      </a><li title="Follow me on Facebook.">
+        <a class="button button--circle facebook-button" itemprop="sameAs" href="https://www.facebook.com/desgard.duan" target="_blank">
+          <div class="icon"><svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <path d="M767.428571 6.857143l0 150.857143-89.714286 0q-49.142857 0-66.285714 20.571429t-17.142857 61.714286l0 108 167.428571 0-22.285714 169.142857-145.142857 0 0 433.714286-174.857143 0 0-433.714286-145.714286 0 0-169.142857 145.714286 0 0-124.571429q0-106.285714 59.428571-164.857143t158.285714-58.571429q84 0 130.285714 6.857143z" />
+</svg>
+</div>
+        </a>
+      </li><li title="Follow me on Twitter.">
+        <a class="button button--circle twitter-button" itemprop="sameAs" href="https://twitter.com/Desgard_Duan" target="_blank">
+          <div class="icon"><svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <path d="M1024.032 194.432c-37.664 16.704-78.176 28-120.672 33.088 43.36-26.016 76.672-67.168 92.384-116.224-40.608 24.064-85.568 41.568-133.408 50.976-38.336-40.832-92.928-66.336-153.344-66.336-116.032 0-210.08 94.048-210.08 210.08 0 16.48 1.856 32.512 5.44 47.872-174.592-8.768-329.408-92.416-433.024-219.52-18.08 31.04-28.448 67.104-28.448 105.632 0 72.896 37.088 137.184 93.472 174.88-34.432-1.088-66.816-10.528-95.168-26.272-0.032 0.864-0.032 1.76-0.032 2.656 0 101.792 72.416 186.688 168.512 205.984-17.632 4.8-36.192 7.36-55.36 7.36-13.536 0-26.688-1.312-39.52-3.776 26.72 83.456 104.32 144.192 196.256 145.888-71.904 56.352-162.496 89.92-260.928 89.92-16.96 0-33.664-0.992-50.112-2.944 92.96 59.616 203.392 94.4 322.048 94.4 386.432 0 597.728-320.128 597.728-597.76 0-9.12-0.192-18.176-0.608-27.168 41.056-29.632 76.672-66.624 104.832-108.736z" />
+</svg>
+</div>
+        </a>
+      </li><li title="Follow me on Weibo.">
+        <a class="button button--circle weibo-button" itemprop="sameAs" href="https://weibo.com/desgard" target="_blank">
+          <div class="icon"><svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
+	<path d="M769.226164 496.610234c-14.420098-4.330228-24.309277-7.266877-16.746482-26.214823 16.350218-41.133578 18.046881-76.626289 0.307181-101.939024-33.242099-47.500415-124.194284-44.928286-228.44638-1.280945 0-0.056317-32.73525 14.323848-24.371737-11.64523 16.042013-51.54906 13.626547-94.739726-11.332929-119.662341-56.566349-56.601163-206.976479 2.134908-335.954595 131.078209-96.594075 96.61353-152.681222 198.989775-152.681222 287.52035 0 169.337597 217.152361 272.292366 429.593589 272.292366 278.498445 0 463.752111-161.808592 463.752111-290.273715C893.345701 558.867622 827.968378 514.820945 769.226164 496.610234zM430.163922 866.063936c-169.51781 16.728051-315.851649-59.899262-326.864086-171.202185-11.010389-111.275277 117.530505-215.061482 287.031932-231.823323 169.537265-16.761841 315.876224 59.866496 326.86511 171.119247C728.190884 745.495411 599.705282 849.291856 430.163922 866.063936z" />
+	<path d="M954.16753 186.714824c-67.256246-74.565105-166.457264-102.990607-258.020739-83.522502l-0.037886 0c-21.188318 4.535015-34.695065 25.37929-30.159026 46.527675 4.516584 21.166816 25.352668 34.691993 46.54201 30.174385 65.139769-13.832358 135.634727 6.400627 183.442323 59.368863 47.765615 52.96414 60.740938 125.206957 40.282686 188.537431l0.011263 0.012287c-6.666851 20.629249 4.617954 42.698153 25.271777 49.366027 20.570885 6.662755 42.687913-4.607714 49.362955-25.188838 0-0.037886 0-0.116729 0.011263-0.150519C1039.577146 362.756133 1021.443231 261.206205 954.16753 186.714824" />
+	<path d="M850.886125 279.919669c-32.732179-36.315956-81.068126-50.108381-125.685136-40.621609-18.234261 3.885839-29.856965 21.833398-25.946551 40.085067 3.89915 18.173849 21.833398 29.851845 40.024654 25.893307l0 0.037886c21.809848-4.610786 45.459709 2.113405 61.461789 19.83365 16.018463 17.757107 20.323092 41.949655 13.45043 63.178931l0.035838 0c-5.715614 17.717174 3.983113 36.770584 21.717694 42.511796 17.7397 5.677728 36.76956-3.992328 42.493365-21.756603C892.458972 365.691759 883.686907 316.228458 850.886125 279.919669" />
+	<path d="M447.103928 548.691741c-80.666743-20.985579-171.84317 19.215193-206.880229 90.291746-35.685212 72.492657-1.180599 152.963828 80.321676 179.268757 84.41947 27.224424 183.926645-14.492797 218.521364-92.744074C573.187374 649.021137 530.586496 570.268131 447.103928 548.691741zM385.506979 733.819463c-16.398343 26.160554-51.51015 37.623523-77.954335 25.54824-26.066352-11.868448-33.760211-42.248645-17.360844-67.757975 16.197652-25.400793 50.129884-36.716316 76.378497-25.711046C393.129162 677.216253 401.60838 707.401901 385.506979 733.819463zM439.522702 664.493841c-5.929616 10.131852-19.03498 15.010909-29.304039 10.785123-10.096014-4.15411-13.261002-15.495231-7.522862-25.454038 5.906066-9.908634 18.500485-14.747758 28.572948-10.750309C441.502995 642.817105 445.180975 654.283146 439.522702 664.493841z" />
+</svg>
+</div>
+        </a>
+      </li><li title="Follow me on Zhihu.">
+        <a class="button button--circle zhihu-button" itemprop="sameAs" href="https://www.zhihu.com/people/devgua" target="_blank">
+          <div class="icon"><svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <path d="M351.791182 562.469462l192.945407 0c0-45.367257-21.3871-71.939449-21.3871-71.939449L355.897709 490.530013c3.977591-82.182744 7.541767-187.659007 8.816806-226.835262l159.282726 0c0 0-0.86367-67.402109-18.578124-67.402109s-279.979646 0-279.979646 0 16.850783-88.141456 39.318494-127.053698c0 0-83.60514-4.510734-112.121614 106.962104S81.344656 355.077018 76.80834 367.390461c-4.536316 12.313443 24.62791 5.832845 36.941354 0 12.313443-5.832845 68.050885-25.924439 84.252893-103.69571l86.570681 0c1.165546 49.28652 4.596691 200.335724 3.515057 226.835262L109.86113 490.530013c-25.275663 18.147312-33.701566 71.939449-33.701566 71.939449L279.868105 562.469462c-8.497535 56.255235-23.417339 128.763642-44.275389 167.210279-33.05279 60.921511-50.55235 116.65793-169.802314 212.576513 0 0-19.442818 14.257725 40.829917 9.073656 60.273758-5.185093 117.305683-20.739347 156.840094-99.807147 20.553105-41.107233 41.805128-93.250824 58.386782-146.138358l-0.055259 0.185218 167.855986 193.263655c0 0 22.035876-51.847855 5.832845-108.880803L371.045711 650.610918l-42.1244 31.157627-0.045025 0.151449c11.69946-41.020252 20.11206-81.5749 22.726607-116.858498C351.665315 564.212152 351.72876 563.345412 351.791182 562.469462z" p-id="907"></path><path d="M584.918753 182.033893l0 668.840094 70.318532 0 28.807093 80.512708 121.875768-80.512708 153.600307 0L959.520453 182.033893 584.918753 182.033893zM887.150192 778.934538l-79.837326 0-99.578949 65.782216-23.537066-65.782216-24.855084 0L659.341766 256.673847l227.807403 0L887.149169 778.934538z" />
+</svg>
+</div>
+        </a>
+      </li><li title="Follow me on Github.">
+        <a class="button button--circle github-button" itemprop="sameAs" href="https://github.com/Desgard" target="_blank">
+          <div class="icon"><svg fill="#000000" width="24px" height="24px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <path class="svgpath" data-index="path_0" fill="#272636" d="M0 525.2c0 223.6 143.3 413.7 343 483.5 26.9 6.8 22.8-12.4 22.8-25.4l0-88.7c-155.3 18.2-161.5-84.6-172-101.7-21.1-36-70.8-45.2-56-62.3 35.4-18.2 71.4 4.6 113.1 66.3 30.2 44.7 89.1 37.2 119 29.7 6.5-26.9 20.5-50.9 39.7-69.6C248.8 728.2 181.7 630 181.7 513.2c0-56.6 18.7-108.7 55.3-150.7-23.3-69.3 2.2-128.5 5.6-137.3 66.5-6 135.5 47.6 140.9 51.8 37.8-10.2 80.9-15.6 129.1-15.6 48.5 0 91.8 5.6 129.8 15.9 12.9-9.8 77-55.8 138.8-50.2 3.3 8.8 28.2 66.7 6.3 135 37.1 42.1 56 94.6 56 151.4 0 117-67.5 215.3-228.8 243.7 26.9 26.6 43.6 63.4 43.6 104.2l0 128.8c0.9 10.3 0 20.5 17.2 20.5C878.1 942.4 1024 750.9 1024 525.3c0-282.9-229.3-512-512-512C229.1 13.2 0 242.3 0 525.2L0 525.2z" />
+</svg>
+</div>
+        </a>
+      </li></ul>
+</div>
+</div>
+    </div><div class="site-info mt-2">
+      <div>© 一片瓜田 2020,
+        Powered by <a title="Jekyll is a simple, blog-aware, static site generator." href="http://jekyllrb.com/">Jekyll</a> & <a
+        title="TeXt is a super customizable Jekyll theme." href="https://github.com/kitian616/jekyll-TeXt-theme">TeXt Theme</a>.
+      </div>
+    </div>
+  </div>
+</footer>
+</div></div>
+    </div><script>(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    var $body = $('body'), $window = $(window);
+    var $pageRoot = $('.js-page-root'), $pageMain = $('.js-page-main');
+    var activeCount = 0;
+    function modal(options) {
+      var $root = this, visible, onChange, hideWhenWindowScroll = false;
+      var scrollTop;
+      function setOptions(options) {
+        var _options = options || {};
+        visible = _options.initialVisible === undefined ? false : show;
+        onChange = _options.onChange;
+        hideWhenWindowScroll = _options.hideWhenWindowScroll;
+      }
+      function init() {
+        setState(visible);
+      }
+      function setState(isShow) {
+        if (isShow === visible) {
+          return;
+        }
+        visible = isShow;
+        if (visible) {
+          activeCount++;
+          scrollTop = $(window).scrollTop() || $pageMain.scrollTop();
+          $root.addClass('modal--show');
+          $pageMain.scrollTop(scrollTop);
+          activeCount === 1 && ($pageRoot.addClass('show-modal'), $body.addClass('of-hidden'));
+          hideWhenWindowScroll && window.hasEvent('touchstart') && $window.on('scroll', hide);
+          $window.on('keyup', handleKeyup);
+        } else {
+          activeCount > 0 && activeCount--;
+          $root.removeClass('modal--show');
+          $window.scrollTop(scrollTop);
+          activeCount === 0 && ($pageRoot.removeClass('show-modal'), $body.removeClass('of-hidden'));
+          hideWhenWindowScroll && window.hasEvent('touchstart') && $window.off('scroll', hide);
+          $window.off('keyup', handleKeyup);
+        }
+        onChange && onChange(visible);
+      }
+      function show() {
+        setState(true);
+      }
+      function hide() {
+        setState(false);
+      }
+      function handleKeyup(e) {
+        // Char Code: 27  ESC
+        if (e.which ===  27) {
+          hide();
+        }
+      }
+      setOptions(options);
+      init();
+      return {
+        show: show,
+        hide: hide,
+        $el: $root
+      };
+    }
+    $.fn.modal = modal;
+  });
+})();
+</script><div class="modal modal--overflow page__search-modal d-print-none js-page-search-modal"><script>
+(function () {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    // search panel
+    var search = (window.search || (window.search = {}));
+    var useDefaultSearchBox = window.useDefaultSearchBox === undefined ?
+      true : window.useDefaultSearchBox ;
+
+    var $searchModal = $('.js-page-search-modal');
+    var $searchToggle = $('.js-search-toggle');
+    var searchModal = $searchModal.modal({ onChange: handleModalChange, hideWhenWindowScroll: true });
+    var modalVisible = false;
+    search.searchModal = searchModal;
+
+    var $searchBox = null;
+    var $searchInput = null;
+    var $searchClear = null;
+
+    function getModalVisible() {
+      return modalVisible;
+    }
+    search.getModalVisible = getModalVisible;
+
+    function handleModalChange(visible) {
+      modalVisible = visible;
+      if (visible) {
+        search.onShow && search.onShow();
+        useDefaultSearchBox && $searchInput[0] && $searchInput[0].focus();
+      } else {
+        search.onShow && search.onHide();
+        useDefaultSearchBox && $searchInput[0] && $searchInput[0].blur();
+        setTimeout(function() {
+          useDefaultSearchBox && ($searchInput.val(''), $searchBox.removeClass('not-empty'));
+          search.clear && search.clear();
+          window.pageAsideAffix && window.pageAsideAffix.refresh();
+        }, 400);
+      }
+    }
+
+    $searchToggle.on('click', function() {
+      modalVisible ? searchModal.hide() : searchModal.show();
+    });
+    // Char Code: 83  S, 191 /
+    $(window).on('keyup', function(e) {
+      if (!modalVisible && !window.isFormElement(e.target || e.srcElement) && (e.which === 83 || e.which === 191)) {
+        modalVisible || searchModal.show();
+      }
+    });
+
+    if (useDefaultSearchBox) {
+      $searchBox = $('.js-search-box');
+      $searchInput = $searchBox.children('input');
+      $searchClear = $searchBox.children('.js-icon-clear');
+      search.getSearchInput = function() {
+        return $searchInput.get(0);
+      };
+      search.getVal = function() {
+        return $searchInput.val();
+      };
+      search.setVal = function(val) {
+        $searchInput.val(val);
+      };
+
+      $searchInput.on('focus', function() {
+        $(this).addClass('focus');
+      });
+      $searchInput.on('blur', function() {
+        $(this).removeClass('focus');
+      });
+      $searchInput.on('input', window.throttle(function() {
+        var val = $(this).val();
+        if (val === '' || typeof val !== 'string') {
+          search.clear && search.clear();
+        } else {
+          $searchBox.addClass('not-empty');
+          search.onInputNotEmpty && search.onInputNotEmpty(val);
+        }
+      }, 400));
+      $searchClear.on('click', function() {
+        $searchInput.val(''); $searchBox.removeClass('not-empty');
+        search.clear && search.clear();
+      });
+    }
+  });
+})();
+</script><div class="search search--dark">
+  <div class="main">
+    <div class="search__header">Search</div>
+    <div class="search-bar">
+      <div class="search-box js-search-box">
+        <div class="search-box__icon-search"><i class="fas fa-search"></i></div>
+        <input type="text" />
+        <div class="search-box__icon-clear js-icon-clear">
+          <a><i class="fas fa-times"></i></a>
+        </div>
+      </div>
+      <button class="button button--theme-dark button--pill search__cancel js-search-toggle">
+        Cancel</button>
+    </div>
+    <div class="search-result js-search-result"></div>
+  </div>
+</div>
+<script>var SOURCES = window.TEXT_VARIABLES.sources;
+var PAHTS = window.TEXT_VARIABLES.paths;
+window.Lazyload.js([SOURCES.jquery, PAHTS.search_js], function() {
+  var search = (window.search || (window.search = {}));
+  var searchData = window.TEXT_SEARCH_DATA || {};
+
+  function memorize(f) {
+    var cache = {};
+    return function () {
+      var key = Array.prototype.join.call(arguments, ',');
+      if (key in cache) return cache[key];
+      else return cache[key] = f.apply(this, arguments);
+    };
+  }
+
+  /// search
+  function searchByQuery(query) {
+    var i, j, key, keys, cur, _title, result = {};
+    keys = Object.keys(searchData);
+    for (i = 0; i < keys.length; i++) {
+      key = keys[i];
+      for (j = 0; j < searchData[key].length; j++) {
+        cur = searchData[key][j], _title = cur.title;
+        if ((result[key] === undefined || result[key] && result[key].length < 4 )
+          && _title.toLowerCase().indexOf(query.toLowerCase()) >= 0) {
+          if (result[key] === undefined) {
+            result[key] = [];
+          }
+          result[key].push(cur);
+        }
+      }
+    }
+    return result;
+  }
+
+  var renderHeader = memorize(function(header) {
+    return $('<p class="search-result__header">' + header + '</p>');
+  });
+
+  var renderItem = function(index, title, url) {
+    return $('<li class="search-result__item" data-index="' + index + '"><a class="button" href="' + url + '">' + title + '</a></li>');
+  };
+
+  function render(data) {
+    if (!data) { return null; }
+    var $root = $('<ul></ul>'), i, j, key, keys, cur, itemIndex = 0;
+    keys = Object.keys(data);
+    for (i = 0; i < keys.length; i++) {
+      key = keys[i];
+      $root.append(renderHeader(key));
+      for (j = 0; j < data[key].length; j++) {
+        cur = data[key][j];
+        $root.append(renderItem(itemIndex++, cur.title, cur.url));
+      }
+    }
+    return $root;
+  }
+
+  // search box
+  var $result = $('.js-search-result'), $resultItems;
+  var lastActiveIndex, activeIndex;
+
+  function clear() {
+    $result.html(null);
+    $resultItems = $('.search-result__item'); activeIndex = 0;
+  }
+  function onInputNotEmpty(val) {
+    $result.html(render(searchByQuery(val)));
+    $resultItems = $('.search-result__item'); activeIndex = 0;
+    $resultItems.eq(0).addClass('active');
+  }
+
+  search.clear = clear;
+  search.onInputNotEmpty = onInputNotEmpty;
+
+  function updateResultItems() {
+    lastActiveIndex >= 0 && $resultItems.eq(lastActiveIndex).removeClass('active');
+    activeIndex >= 0 && $resultItems.eq(activeIndex).addClass('active');
+  }
+
+  function moveActiveIndex(direction) {
+    var itemsCount = $resultItems ? $resultItems.length : 0;
+    if (itemsCount > 1) {
+      lastActiveIndex = activeIndex;
+      if (direction === 'up') {
+        activeIndex = (activeIndex - 1 + itemsCount) % itemsCount;
+      } else if (direction === 'down') {
+        activeIndex = (activeIndex + 1 + itemsCount) % itemsCount;
+      }
+      updateResultItems();
+    }
+  }
+
+  // Char Code: 13  Enter, 37  ⬅, 38  ⬆, 39  ➡, 40  ⬇
+  $(window).on('keyup', function(e) {
+    var modalVisible = search.getModalVisible && search.getModalVisible();
+    if (modalVisible) {
+      if (e.which === 38) {
+        modalVisible && moveActiveIndex('up');
+      } else if (e.which === 40) {
+        modalVisible && moveActiveIndex('down');
+      } else if (e.which === 13) {
+        modalVisible && $resultItems && activeIndex >= 0 && $resultItems.eq(activeIndex).children('a')[0].click();
+      }
+    }
+  });
+
+  $result.on('mouseover', '.search-result__item > a', function() {
+    var itemIndex = $(this).parent().data('index');
+    itemIndex >= 0 && (lastActiveIndex = activeIndex, activeIndex = itemIndex, updateResultItems());
+  });
+});
+</script>
+</div></div>
+
+
+<script>(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    function scrollToAnchor(anchor, duration, callback) {
+      var $root = this;
+      $root.animate({ scrollTop: $(anchor).position().top }, duration, function() {
+        window.history.replaceState(null, '', window.location.href.split('#')[0] + anchor);
+        callback && callback();
+      });
+    }
+    $.fn.scrollToAnchor = scrollToAnchor;
+  });
+})();
+(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    function affix(options) {
+      var $root = this, $window = $(window), $scrollTarget, $scroll,
+        offsetBottom = 0, scrollTarget = window, scroll = window.document, disabled = false, isOverallScroller = true,
+        rootTop, rootLeft, rootHeight, scrollBottom, rootBottomTop,
+        hasInit = false, curState;
+
+      function setOptions(options) {
+        var _options = options || {};
+        _options.offsetBottom && (offsetBottom = _options.offsetBottom);
+        _options.scrollTarget && (scrollTarget = _options.scrollTarget);
+        _options.scroll && (scroll = _options.scroll);
+        _options.disabled !== undefined && (disabled = _options.disabled);
+        $scrollTarget = $(scrollTarget);
+        isOverallScroller = window.isOverallScroller($scrollTarget[0]);
+        $scroll = $(scroll);
+      }
+      function preCalc() {
+        top();
+        rootHeight = $root.outerHeight();
+        rootTop = $root.offset().top + (isOverallScroller ? 0 :  $scrollTarget.scrollTop());
+        rootLeft = $root.offset().left;
+      }
+      function calc(needPreCalc) {
+        needPreCalc && preCalc();
+        scrollBottom = $scroll.outerHeight() - offsetBottom - rootHeight;
+        rootBottomTop = scrollBottom - rootTop;
+      }
+      function top() {
+        if (curState !== 'top') {
+          $root.removeClass('fixed').css({
+            left: 0,
+            top: 0
+          });
+          curState = 'top';
+        }
+      }
+      function fixed() {
+        if (curState !== 'fixed') {
+          $root.addClass('fixed').css({
+            left: rootLeft + 'px',
+            top: 0
+          });
+          curState = 'fixed';
+        }
+      }
+      function bottom() {
+        if (curState !== 'bottom') {
+          $root.removeClass('fixed').css({
+            left: 0,
+            top: rootBottomTop + 'px'
+          });
+          curState = 'bottom';
+        }
+      }
+      function setState() {
+        var scrollTop = $scrollTarget.scrollTop();
+        if (scrollTop >= rootTop && scrollTop <= scrollBottom) {
+          fixed();
+        } else if (scrollTop < rootTop) {
+          top();
+        } else {
+          bottom();
+        }
+      }
+      function init() {
+        if(!hasInit) {
+          var interval, timeout;
+          calc(true); setState();
+          // run calc every 100 millisecond
+          interval = setInterval(function() {
+            calc();
+          }, 100);
+          timeout = setTimeout(function() {
+            clearInterval(interval);
+          }, 45000);
+          window.pageLoad.then(function() {
+            setTimeout(function() {
+              clearInterval(interval);
+              clearTimeout(timeout);
+            }, 3000);
+          });
+          $scrollTarget.on('scroll', function() {
+            disabled || setState();
+          });
+          $window.on('resize', function() {
+            disabled || (calc(true), setState());
+          });
+          hasInit = true;
+        }
+      }
+
+      setOptions(options);
+      if (!disabled) {
+        init();
+      }
+      $window.on('resize', window.throttle(function() {
+        init();
+      }, 200));
+      return {
+        setOptions: setOptions,
+        refresh: function() {
+          calc(true, { animation: false }); setState();
+        }
+      };
+    }
+    $.fn.affix = affix;
+  });
+})();
+(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    function toc(options) {
+      var $root = this, $window = $(window), $scrollTarget, $scroller, $tocUl = $('<ul class="toc toc--ellipsis"></ul>'), $tocLi, $headings, $activeLast, $activeCur,
+        selectors = 'h1,h2,h3', container = 'body', scrollTarget = window, scroller = 'html, body', disabled = false,
+        headingsPos, scrolling = false, hasRendered = false, hasInit = false;
+
+      function setOptions(options) {
+        var _options = options || {};
+        _options.selectors && (selectors = _options.selectors);
+        _options.container && (container = _options.container);
+        _options.scrollTarget && (scrollTarget = _options.scrollTarget);
+        _options.scroller && (scroller = _options.scroller);
+        _options.disabled !== undefined && (disabled = _options.disabled);
+        $headings = $(container).find(selectors).filter('[id]');
+        $scrollTarget = $(scrollTarget);
+        $scroller = $(scroller);
+      }
+      function calc() {
+        headingsPos = [];
+        $headings.each(function() {
+          headingsPos.push(Math.floor($(this).position().top));
+        });
+      }
+      function setState(element, disabled) {
+        var scrollTop = $scrollTarget.scrollTop(), i;
+        if (disabled || !headingsPos || headingsPos.length < 1) { return; }
+        if (element) {
+          $activeCur = element;
+        } else {
+          for (i = 0; i < headingsPos.length; i++) {
+            if (scrollTop >= headingsPos[i]) {
+              $activeCur = $tocLi.eq(i);
+            } else {
+              $activeCur || ($activeCur = $tocLi.eq(i));
+              break;
+            }
+          }
+        }
+        $activeLast && $activeLast.removeClass('active');
+        ($activeLast = $activeCur).addClass('active');
+      }
+      function render() {
+        if(!hasRendered) {
+          $root.append($tocUl);
+          $headings.each(function() {
+            var $this = $(this);
+            $tocUl.append($('<li></li>').addClass('toc-' + $this.prop('tagName').toLowerCase())
+              .append($('<a></a>').text($this.text()).attr('href', '#' + $this.prop('id'))));
+          });
+          $tocLi = $tocUl.children('li');
+          $tocUl.on('click', 'a', function(e) {
+            e.preventDefault();
+            var $this = $(this);
+            scrolling = true;
+            setState($this.parent());
+            $scroller.scrollToAnchor($this.attr('href'), 400, function() {
+              scrolling = false;
+            });
+          });
+        }
+        hasRendered = true;
+      }
+      function init() {
+        var interval, timeout;
+        if(!hasInit) {
+          render(); calc(); setState(null, scrolling);
+          // run calc every 100 millisecond
+          interval = setInterval(function() {
+            calc();
+          }, 100);
+          timeout = setTimeout(function() {
+            clearInterval(interval);
+          }, 45000);
+          window.pageLoad.then(function() {
+            setTimeout(function() {
+              clearInterval(interval);
+              clearTimeout(timeout);
+            }, 3000);
+          });
+          $scrollTarget.on('scroll', function() {
+            disabled || setState(null, scrolling);
+          });
+          $window.on('resize', window.throttle(function() {
+            if (!disabled) {
+              render(); calc(); setState(null, scrolling);
+            }
+          }, 100));
+        }
+        hasInit = true;
+      }
+
+      setOptions(options);
+      if (!disabled) {
+        init();
+      }
+      $window.on('resize', window.throttle(function() {
+        init();
+      }, 200));
+      return {
+        setOptions: setOptions
+      };
+    }
+    $.fn.toc = toc;
+  });
+})();
+/*(function () {
+
+})();*/
+</script><script>
+  /* toc must before affix, since affix need to konw toc' height. */(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  var TOC_SELECTOR = window.TEXT_VARIABLES.site.toc.selectors;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    var $window = $(window);
+    var $articleContent = $('.js-article-content');
+    var $tocRoot = $('.js-toc-root'), $col2 = $('.js-col-aside');
+    var toc;
+    var tocDisabled = false;
+    var hasSidebar = $('.js-page-root').hasClass('layout--page--sidebar');
+    var hasToc = $articleContent.find(TOC_SELECTOR).length > 0;
+
+    function disabled() {
+      return $col2.css('display') === 'none' || !hasToc;
+    }
+
+    tocDisabled = disabled();
+
+    toc = $tocRoot.toc({
+      selectors: TOC_SELECTOR,
+      container: $articleContent,
+      scrollTarget: hasSidebar ? '.js-page-main' : null,
+      scroller: hasSidebar ? '.js-page-main' : null,
+      disabled: tocDisabled
+    });
+
+    $window.on('resize', window.throttle(function() {
+      tocDisabled = disabled();
+      toc && toc.setOptions({
+        disabled: tocDisabled
+      });
+    }, 100));
+
+  });
+})();
+(function() {
+  var SOURCES = window.TEXT_VARIABLES.sources;
+  window.Lazyload.js(SOURCES.jquery, function() {
+    var $window = $(window), $pageFooter = $('.js-page-footer');
+    var $pageAside = $('.js-page-aside');
+    var affix;
+    var tocDisabled = false;
+    var hasSidebar = $('.js-page-root').hasClass('layout--page--sidebar');
+
+    affix = $pageAside.affix({
+      offsetBottom: $pageFooter.outerHeight(),
+      scrollTarget: hasSidebar ? '.js-page-main' : null,
+      scroller: hasSidebar ? '.js-page-main' : null,
+      scroll: hasSidebar ? $('.js-page-main').children() : null,
+      disabled: tocDisabled
+    });
+
+    $window.on('resize', window.throttle(function() {
+      affix && affix.setOptions({
+        disabled: tocDisabled
+      });
+    }, 100));
+
+    window.pageAsideAffix = affix;
+  });
+})();
+</script><script>
+  window.Lazyload.js(['https://cdn.bootcss.com/jquery/3.1.1/jquery.min.js', 'https://cdn.bootcss.com/Chart.js/2.7.2/Chart.bundle.min.js'], function() {
+    var $canvas = null, $this = null, _ctx = null, _text = '';
+    $('.language-chart').each(function(){
+      $this = $(this);
+      $canvas = $('<canvas></canvas>');
+      _text = $this.text();
+      $this.text('').append($canvas);
+      _ctx = $canvas.get(0).getContext('2d');
+      (_ctx && _text) && (new Chart(_ctx, JSON.parse(_text)) && $this.attr('data-processed', true));
+    });
+  });
+</script>
+<script type="text/x-mathjax-config">
+	var _config = { tex2jax: {
+		inlineMath: [['$','$'], ['\\(','\\)']]
+	}};MathJax.Hub.Config(_config);
+</script>
+<script type="text/javascript" src="https://cdn.bootcss.com/mathjax/2.7.4/MathJax.js?config=TeX-MML-AM_CHTML" async></script>
+<script>
+  window.Lazyload.js('https://cdn.bootcss.com/mermaid/8.0.0-rc.8/mermaid.min.js', function() {
+    mermaid.initialize({
+      startOnLoad: true
+    });
+    mermaid.init(undefined, '.language-mermaid');
+  });
+</script>
+
+    </div>
+    <script>(function () {
+  var $root = document.getElementsByClassName('root')[0];
+  if (window.hasEvent('touchstart')) {
+    $root.dataset.isTouch = true;
+    document.addEventListener('touchstart', function(){}, false);
+  }
+})();
+</script>
+  </body>
+</html>
+

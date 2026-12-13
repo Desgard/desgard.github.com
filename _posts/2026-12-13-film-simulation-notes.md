@@ -1,5 +1,5 @@
 ---
-title: "Melo 的胶片模拟是怎么做的：从光谱模拟到 3D LUT"
+title: "我对胶片模拟的学习：从光谱模拟到 3D LUT"
 tags:
   - "iOS"
   - "图像处理"
@@ -7,28 +7,28 @@ comments: true
 license: false
 ---
 
-> 摘要：以 Melo iOS 版为例，梳理一张照片从取景到成片的处理链路：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。
+> 摘要：这是我学习胶片模拟的一份笔记：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。
 
 给照片套一个“胶片滤镜”，看起来就是查一张 LUT 的事。但真正拆开看，要回答的问题并不少：颜色从哪里来？为什么同一套模拟跑出来的胶卷会长得很像？红色光晕和颗粒为什么不能写进 LUT？取景时看到的和拍出来的，又是不是同一张图？
 
-这篇文章以 Melo iOS 版为例，把这条链路从头到尾走一遍。Melo 目前有 **23 个可选项：22 款胶片模拟 + 1 个不套任何胶片的 Toari 原色**。
+我在学习胶片模拟时，是沿着这几个问题往下看的。这篇笔记以一套 iOS 上的实现为例，把链路从头到尾走一遍，其中包含 **22 款胶片的模拟**。
 
 先说明两点，避免误读：
 
-- 文中的样张是**脚本画出来的合成场景与色卡**，不是实拍照片。它只能说明颜色和影调的变化方向，不能代表实拍观感。照片类配图由 App 自己的成像代码渲染，曲线直接读取出厂的 LUT 和颗粒数据。
+- 文中的样张是**脚本画出来的合成场景与色卡**，不是实拍照片。它只能说明颜色和影调的变化方向，不能代表实拍观感。照片类配图由这套实现的成像代码渲染，曲线直接读取出厂的 LUT 和颗粒数据。
 - 后文每款胶卷的“适合的观感”是**根据实测数据做的归纳**，代码里并没有这类说明。
 
 # 处理流程
 
 取景预览和成片走的是**同一个颜色函数和同一张 LUT**，成片只是在后面多接了几步。
 
-![处理流程](/assets/img/melo-film-looks/flow_pipeline.png){:style="width:100%;max-width:400px;display:block;margin:0 auto"}
+![处理流程](/assets/img/film-simulation-notes/flow_pipeline.png){:style="width:100%;max-width:400px;display:block;margin:0 auto"}
 
 颜色阶段的顺序是固定的：自动白平衡 → 色温 / 曝光 / 对比 / 饱和（一个颜色矩阵） → 胶片 LUT → 胶卷固有光晕。成片阶段再依次叠手动光晕与柔光、锐化、日期戳、颗粒、相纸白边。
 
 后几步的顺序是按实物关系排的：**日期戳是曝在胶片上的，所以压在颗粒下面；白边是相纸，所以在所有东西外面。**
 
-全程都在 gamma 编码的 sRGB 上运算，LUT 也按 sRGB 输入、sRGB 输出烘焙。这样做链路简单，取景和成片容易对齐；代价是软件曝光这类操作只是近似（增益 `1 + 0.22·EV`，偏移 `0.05·EV`），并不等价于在线性光下改曝光。拍摄页调的 EV 走的是相机硬件曝光，拍后预览和 RAW 调色里的 EV 才是这个软件矩阵。
+全程都在 gamma 编码的 sRGB 上运算，LUT 也按 sRGB 输入、sRGB 输出烘焙。这样做链路简单，取景和成片容易对齐；代价是软件曝光这类操作只是近似（增益 `1 + 0.22·EV`，偏移 `0.05·EV`），并不等价于在线性光下改曝光。拍摄时调的 EV 走的是相机硬件曝光，拍后调整的 EV 才是这个软件矩阵。
 
 ## 取景和成片并不完全一样
 
@@ -45,13 +45,13 @@ license: false
 
 ## RAW
 
-开启 RAW 后，相机同时给出 DNG 底片，成片直接用 `CIRAWFilter` 的默认参数从 DNG 显影，不进拍后预览页（前置摄像头不支持 RAW）。当次成片和之后的 RAW 调色从同一个起点出发，所以**相同的参数能得到相同的照片**。
+开启 RAW 时，相机同时给出 DNG 底片，成片直接用 `CIRAWFilter` 的默认参数从 DNG 显影。当次成片和之后的重新调色从同一个起点出发，所以**相同的参数能得到相同的照片**。
 
 # 胶片 LUT 是怎么烘焙出来的
 
 胶片颜色不是手调的滤镜，而是用 [spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.4 模拟“底片 → 放大机 → 相纸”的结果，再采样成 33×33×33、每通道 16 位的查找表。
 
-![LUT 烘焙流程](/assets/img/melo-film-looks/flow_bake.png){:style="width:100%;max-width:360px;display:block;margin:0 auto"}
+![LUT 烘焙流程](/assets/img/film-simulation-notes/flow_bake.png){:style="width:100%;max-width:360px;display:block;margin:0 auto"}
 
 单张表是 33³ × 3 通道 × 2 字节，约 211 KB，运行时交给 Core Image 的 `CIColorCube` 做插值。**同一张表同时驱动实时取景和成片**，颜色一致性是这样保证的。
 
@@ -72,7 +72,7 @@ spektrafilm 会把每一对底片和相纸都校到中性灰。这对模拟本�
 
 负片要经过打印，色偏自然应该在打印环节产生：调放大机的品红、黄两个滤色片。问题是我们知道想要的结果 (a*, b*)，不知道滤色片该偏多少，只能反解。
 
-做法是一个二维的求根：先用 9×9×9 的小 LUT 探测中灰（边长取奇数，正中间那个格点刚好是中灰），用两次扰动估出初始雅可比矩阵，再用 Broyden 法迭代，直到 a*、b* 与目标相差都小于 0.5。用 Broyden 而不是固定雅可比，是因为偏得远的胶卷响应很不均匀。解出的滤色片偏移量只打印在终端，仓库里没有记录。
+做法是一个二维的求根：先用 9×9×9 的小 LUT 探测中灰（边长取奇数，正中间那个格点刚好是中灰），用两次扰动估出初始雅可比矩阵，再用 Broyden 法迭代，直到 a*、b* 与目标相差都小于 0.5。用 Broyden 而不是固定雅可比，是因为偏得远的胶卷响应很不均匀。解出的滤色片偏移量只打印在终端，代码里没有记录。
 
 ## 反转片：直接在表上加色偏
 
@@ -109,7 +109,7 @@ UM400：
 | 暗部彩度 | L* = 0 处再 × 0.80，到 L* = 45 渐退 |
 | 暗部冷暖 | b* -1.2（略偏冷），同样到 L* = 45 渐退 |
 
-![UM400 二次调色前后](/assets/img/melo-film-looks/grade_kodak_ultramax_400.jpg)
+![UM400 二次调色前后](/assets/img/film-simulation-notes/grade_kodak_ultramax_400.jpg)
 
 5207：
 
@@ -123,17 +123,17 @@ UM400：
 | 天空（275° ± 55°） | 彩度 +12%，色相不偏移 |
 | 高光彩度 | L* 72 → 96 逐步降低，最多 -35%（让白色呈柔和奶白） |
 
-![5207 二次调色前后](/assets/img/melo-film-looks/grade_kodak_5207.jpg)
+![5207 二次调色前后](/assets/img/film-simulation-notes/grade_kodak_5207.jpg)
 
 ## 强度为什么只混 80%
 
-滑杆上的“强度 100%”，实际是把 LUT 与原色按 0.8 混合：
+这里标称的“强度 100%”，实际是把 LUT 与原色按 0.8 混合：
 
 $$out = in + (LUT(in) - in) \times strength \times 0.8$$
 
-原因很直接：**满强度的对比太硬了。** 所有胶卷共用这一个系数和同一套默认值，没有按胶卷区分：默认胶卷 Toari、强度 100%、颗粒 70%、自动白平衡开，曝光 / 对比 / 饱和 / 光晕 / 柔光 / 锐化均为 0。
+原因很直接：**满强度的对比太硬了。** 所有胶卷共用这一个系数和同一套默认值，没有按胶卷区分：默认强度 100%、颗粒 70%、自动白平衡开，曝光 / 对比 / 饱和 / 光晕 / 柔光 / 锐化均为 0。
 
-![强度 0–100% 的差别（G200）](/assets/img/melo-film-looks/strength.jpg)
+![强度 0–100% 的差别（G200）](/assets/img/film-simulation-notes/strength.jpg)
 
 混合是在 CPU 上直接对表做的，得到的浮点 cube 按 1% 一档缓存，最多留 12 份。
 
@@ -145,9 +145,9 @@ LUT 是逐像素映射，**一个像素的输出只由它自己决定**，做不
 
 ## C800T 的固有光晕
 
-CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射回来，让周围的红色层再次曝光。23 个选项里只有它带这个效果。
+CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射回来，让周围的红色层再次曝光。这 22 款里只有它带这个效果。
 
-![C800T 光晕流程](/assets/img/melo-film-looks/flow_halation.png)
+![C800T 光晕流程](/assets/img/film-simulation-notes/flow_halation.png)
 
 几个细节值得说一下：
 
@@ -158,22 +158,22 @@ CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射�
 - **从模糊结果里减掉高光本体**，只保留溢出去的光，否则光源自己会变成粉色。
 - 两层模糊分别是贴边的橙红色细环（短边 0.6%）和更宽、更淡的红色泛光（短边 2.2%）。
 
-![C800T 光晕对比](/assets/img/melo-film-looks/halation.jpg)
+![C800T 光晕对比](/assets/img/film-simulation-notes/halation.jpg)
 
 强度跟随胶片强度（默认 1.0，这里**不乘 0.8**），取景里也能看到。
 
 ## 手动光晕和柔光
 
-RAW 调色里另有两个滑杆，任何胶卷和 Toari 都可用，默认 0：
+除此之外还有两个手动调节的效果，对任何胶卷都适用，默认为 0：
 
 | 效果 | 取光阈值（亮度） | 模糊半径 | 颜色与叠加 |
 | --- | --- | --- | --- |
 | 柔光 | > 0.6，再乘原色 | 短边 2.5% | 保持光源本色，滤色叠加 |
-| 光晕 | > 0.75 | 短边 1.2% | R × 2.2、G × 0.70、B × 0.18（均再乘滑杆值），滤色叠加 |
+| 光晕 | > 0.75 | 短边 1.2% | R × 2.2、G × 0.70、B × 0.18（均再乘调节值），滤色叠加 |
 
 它们和 C800T 的固有光晕是两套独立实现，也要简单一些：按亮度取光、不扣除高光本体。这里有一个明显的局限，**大面积白色区域上的深色细节会被染色或冲淡。**
 
-![强度 50% 与手动滑杆](/assets/img/melo-film-looks/glow_sliders.jpg)
+![固有光晕与手动效果对比](/assets/img/film-simulation-notes/glow_sliders.jpg)
 
 # 颗粒：测出来，而不是随手加噪声
 
@@ -184,7 +184,7 @@ RAW 调色里另有两个滑杆，任何胶卷和 Toari 都可用，默认 0：
 
 App 里按像素当前值查表得到噪声幅度，再叠到画面上。
 
-![各胶卷颗粒曲线](/assets/img/melo-film-looks/grain_curves.png)
+![各胶卷颗粒曲线](/assets/img/film-simulation-notes/grain_curves.png)
 
 ## 让三个通道“像胶片”
 
@@ -199,37 +199,37 @@ App 里按像素当前值查表得到噪声幅度，再叠到画面上。
 
 胶片颗粒接近像素大小，所以白噪声只做很轻的模糊（相邻像素相关约 0.4）。种子随参数一起保存，**同一张照片重新显影，颗粒纹理不会变**。
 
-![中灰颗粒强度排序](/assets/img/melo-film-looks/grain_mid.png)
+![中灰颗粒强度排序](/assets/img/film-simulation-notes/grain_mid.png)
 
 纯灰块实际渲染结果，最近邻放大 5 倍（默认 70%，4000 px 宽）：
 
-![颗粒实际渲染](/assets/img/melo-film-looks/grain_crops.jpg)
+![颗粒实际渲染](/assets/img/film-simulation-notes/grain_crops.jpg)
 
 整体规律：四款反转片的颗粒远细于负片，FJ400、FJC200 和 PT800+2 最粗。
 
 # 烘焙结果总览
 
-同一张合成场景和同一张色卡，过一遍全部 23 项。原图如下：
+同一张合成场景和同一张色卡，过一遍 22 款胶片，外加不套胶片的原色（图中标为 Toari）。原图如下：
 
 | 合成场景 | 合成夜景 |
 | --- | --- |
-| ![合成场景原图](/assets/img/melo-film-looks/sample_day.jpg) | ![合成夜景原图](/assets/img/melo-film-looks/sample_night.jpg) |
+| ![合成场景原图](/assets/img/film-simulation-notes/sample_day.jpg) | ![合成夜景原图](/assets/img/film-simulation-notes/sample_night.jpg) |
 
-![合成场景过全部胶卷](/assets/img/melo-film-looks/contact_day.jpg)
+![合成场景过全部胶卷](/assets/img/film-simulation-notes/contact_day.jpg)
 
-![色卡过全部胶卷](/assets/img/melo-film-looks/contact_chart.jpg)
+![色卡过全部胶卷](/assets/img/film-simulation-notes/contact_chart.jpg)
 
 中灰色偏在 a* / b* 平面上的分布，可以一眼看出各款的冷暖走向：
 
-![中灰色偏分布](/assets/img/melo-film-looks/cast_map.png)
+![中灰色偏分布](/assets/img/film-simulation-notes/cast_map.png)
 
 反差、彩度和黑白场。其中“中间调对比”是输入灰度 0.35 到 0.65 之间的 L* 差相对原图的比值，“平均彩度”是色卡彩色色块的 Lab 彩度总和相对原图的比值：
 
-![反差、彩度、黑白场](/assets/img/melo-film-looks/tone_chroma.png)
+![反差、彩度、黑白场](/assets/img/film-simulation-notes/tone_chroma.png)
 
 各通道灰阶曲线。高于 0 表示该通道被提亮，**三条线分开的地方就是色偏所在的影调**：
 
-![各通道灰阶曲线](/assets/img/melo-film-looks/grey_curves.png)
+![各通道灰阶曲线](/assets/img/film-simulation-notes/grey_curves.png)
 
 ## 烘焙参数
 
@@ -264,11 +264,11 @@ App 里按像素当前值查表得到噪声幅度，再叠到画面上。
 
 色块表中的数值是相对原图的变化，依次为 ΔL*（明度）/ 彩度 / 色相角度。彩度变化包含整体色偏的贡献，所以暖调胶卷的肤色彩度会涨很多。
 
-## Toari 原色
+## 原色（图中标为 Toari）
 
-![Toari 原图色卡](/assets/img/melo-film-looks/sample_chart.jpg)
+![原图色卡](/assets/img/film-simulation-notes/sample_chart.jpg)
 
-Toari 不加载 LUT，强度滑杆对它没有作用。裁切、白平衡、色温等调整以及日期戳、白边仍然生效，**颗粒也照样会加**（默认档案的数值与 Portra 400 完全相同）。想要完全不处理的画面，需要把颗粒调到 0、关掉自动白平衡。
+原色不加载 LUT，强度对它没有作用。白平衡、色温等调整仍然生效，**颗粒也照样会加**（默认档案的数值与 Portra 400 完全相同）。
 
 ## 负片 · 日常彩色卷
 
@@ -312,43 +312,43 @@ Toari 不加载 LUT，强度滑杆对它没有作用。裁切、白平衡、色�
 
 ### UM400 · Kodak UltraMax 400
 
-![UM400 前后对比与曲线](/assets/img/melo-film-looks/kodak_ultramax_400.jpg)
+![UM400 前后对比与曲线](/assets/img/film-simulation-notes/kodak_ultramax_400.jpg)
 
 适合的观感（本文归纳）：中间调对比与原图持平（全部胶卷里最平），黑场偏高、白场偏低，暖而偏黄。适合反差大的日常街拍、室内暖光，想要柔和不死黑时。
 
 ### CP200 · Kodak ColorPlus 200
 
-![CP200 前后对比与曲线](/assets/img/melo-film-looks/kodak_colorplus_200.jpg)
+![CP200 前后对比与曲线](/assets/img/film-simulation-notes/kodak_colorplus_200.jpg)
 
 适合的观感（本文归纳）：暖、略偏品红，中间调对比比 G200 略低一点，黄味约为 G200 的四成。适合人像与生活记录里想要温和暖调的场合。
 
 ### G200 · Kodak Gold 200
 
-![G200 前后对比与曲线](/assets/img/melo-film-looks/kodak_gold_200.jpg)
+![G200 前后对比与曲线](/assets/img/film-simulation-notes/kodak_gold_200.jpg)
 
 适合的观感（本文归纳）：全部胶卷里中灰最黄，暗部偏蓝黄分离明显，对比偏高。适合晴天、黄昏和想强调金黄色的画面；白色物体会明显发黄。
 
 ### EKT100 · Kodak Ektar 100
 
-![EKT100 前后对比与曲线](/assets/img/melo-film-looks/kodak_ektar_100.jpg)
+![EKT100 前后对比与曲线](/assets/img/film-simulation-notes/kodak_ektar_100.jpg)
 
 适合的观感（本文归纳）：彩度与 FJ400 并列最高（色卡平均约 120%），反差也高，中间调压暗。适合风光、建筑、色块鲜明的题材；人像肤色彩度会加倍左右，偏红橙。
 
 ### FJ400 · Fujifilm Superia X-TRA 400
 
-![FJ400 前后对比与曲线](/assets/img/melo-film-looks/fuji_400.jpg)
+![FJ400 前后对比与曲线](/assets/img/film-simulation-notes/fuji_400.jpg)
 
 适合的观感（本文归纳）：偏青绿、彩度高、反差高，黑场的蓝绿抬起明显，颗粒偏粗。适合阴天街景、植物、想要“富士绿”的画面。
 
 ### FJC200 · Fujifilm C200
 
-![FJC200 前后对比与曲线](/assets/img/melo-film-looks/fuji_c200.jpg)
+![FJC200 前后对比与曲线](/assets/img/film-simulation-notes/fuji_c200.jpg)
 
 适合的观感（本文归纳）：负片里偏绿偏青最强的一款，中间调明显提亮。适合树荫、水边、清爽的夏日画面；肤色会被提亮并转向黄。
 
 ### PRO400H · Fujifilm Pro 400H
 
-![PRO400H 前后对比与曲线](/assets/img/melo-film-looks/fuji_pro_400h.jpg)
+![PRO400H 前后对比与曲线](/assets/img/film-simulation-notes/fuji_pro_400h.jpg)
 
 适合的观感（本文归纳）：偏青绿、中间调最亮之一、彩度低于原图，对比温和。适合高调人像、白色背景和清淡的日系画面。
 
@@ -388,39 +388,39 @@ Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单
 
 ### PT400 · Kodak Portra 400
 
-![PT400 前后对比与曲线](/assets/img/melo-film-looks/kodak_portra_400.jpg)
+![PT400 前后对比与曲线](/assets/img/film-simulation-notes/kodak_portra_400.jpg)
 
 适合的观感（本文归纳）：轻微暖调、彩度接近原图、中间调提亮，蓝色被压淡。通用性最好，适合人像与旅行记录。
 
 ### PT160 · Kodak Portra 160
 
-![PT160 前后对比与曲线](/assets/img/melo-film-looks/kodak_portra_160.jpg)
+![PT160 前后对比与曲线](/assets/img/film-simulation-notes/kodak_portra_160.jpg)
 
 适合的观感（本文归纳）：接近中性略冷、彩度低（约 88%）、暗部几乎不压深。适合影棚感、柔光人像和浅色场景。
 
 ### PT800 · Kodak Portra 800
 
-![PT800 前后对比与曲线](/assets/img/melo-film-looks/kodak_portra_800.jpg)
+![PT800 前后对比与曲线](/assets/img/film-simulation-notes/kodak_portra_800.jpg)
 
 适合的观感（本文归纳）：比 PT400 明显更暖更黄，彩度略高。适合室内暖光和傍晚。
 
 ### PT800+1 · Portra 800 增感一档
 
-![PT800+1 前后对比与曲线](/assets/img/melo-film-looks/kodak_portra_800_push1.jpg)
+![PT800+1 前后对比与曲线](/assets/img/film-simulation-notes/kodak_portra_800_push1.jpg)
 
 适合的观感（本文归纳）：暗部明显压深、反差和彩度上升，中间调变暗。适合想要更“硬”的夜间暖光画面。
 
 ### PT800+2 · Portra 800 增感两档
 
-![PT800+2 前后对比与曲线](/assets/img/melo-film-looks/kodak_portra_800_push2.jpg)
+![PT800+2 前后对比与曲线](/assets/img/film-simulation-notes/kodak_portra_800_push2.jpg)
 
 适合的观感（本文归纳）：全部胶卷里中间调对比最高，但因烘焙时把 DIR 成色剂压到 0.75，彩度和暖度反而低于 +1。颗粒也明显变粗。适合强反差、颗粒感题材。
 
 ### Portra 系列横向对比
 
-![Portra 160 / 400 / 800](/assets/img/melo-film-looks/family_portra.png)
+![Portra 160 / 400 / 800](/assets/img/film-simulation-notes/family_portra.png)
 
-![Portra 800 增感三档](/assets/img/melo-film-looks/family_portra800.png)
+![Portra 800 增感三档](/assets/img/film-simulation-notes/family_portra800.png)
 
 ## 电影卷
 
@@ -461,37 +461,37 @@ Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单
 
 ### C800T · CineStill 800T
 
-![C800T 前后对比与曲线](/assets/img/melo-film-looks/cinestill_800t.jpg)
+![C800T 前后对比与曲线](/assets/img/film-simulation-notes/cinestill_800t.jpg)
 
 适合的观感（本文归纳）：全部胶卷里最冷最蓝，高光带红色光晕。适合夜景、霓虹、钨丝灯；日光下整体发蓝。
 
 ### 5207 · Kodak Vision3 250D
 
-![5207 前后对比与曲线](/assets/img/melo-film-looks/kodak_5207.jpg)
+![5207 前后对比与曲线](/assets/img/film-simulation-notes/kodak_5207.jpg)
 
 适合的观感（本文归纳）：黑场抬起、高光收得最多、彩度低（约 84%），整体柔而灰，绿色转向橄榄。适合想要低饱和电影感的日间场景。
 
 ### 5219 · Kodak Vision3 500T
 
-![5219 前后对比与曲线](/assets/img/melo-film-looks/kodak_5219.jpg)
+![5219 前后对比与曲线](/assets/img/film-simulation-notes/kodak_5219.jpg)
 
 适合的观感（本文归纳）：偏青蓝、彩度低，肤色彩度降得最多（人像会偏苍白）。适合夜景和冷调叙事画面。
 
 ### 5203 · Kodak Vision3 50D
 
-![5203 前后对比与曲线](/assets/img/melo-film-looks/kodak_5203.jpg)
+![5203 前后对比与曲线](/assets/img/film-simulation-notes/kodak_5203.jpg)
 
 适合的观感（本文归纳）：中灰几乎中性，暗部偏绿、高光偏黄，彩度与原图持平。适合日光下的通用电影感。
 
 ### 5213 · Kodak Vision3 200T
 
-![5213 前后对比与曲线](/assets/img/melo-film-looks/kodak_5213.jpg)
+![5213 前后对比与曲线](/assets/img/film-simulation-notes/kodak_5213.jpg)
 
 适合的观感（本文归纳）：轻度冷调，强度约为 5219 的一半多。适合阴天、室内与傍晚的冷调画面。
 
 ### V200D · Kodak Verita 200D
 
-![V200D 前后对比与曲线](/assets/img/melo-film-looks/kodak_verita_200d.jpg)
+![V200D 前后对比与曲线](/assets/img/film-simulation-notes/kodak_verita_200d.jpg)
 
 适合的观感（本文归纳）：轻度暖、略偏品红，暗部偏绿，红色压深。适合日光人像与带暖意的电影感。
 
@@ -528,25 +528,25 @@ Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单
 
 ### VLV100 · Fujifilm Velvia 100
 
-![VLV100 前后对比与曲线](/assets/img/melo-film-looks/fuji_velvia_100.jpg)
+![VLV100 前后对比与曲线](/assets/img/film-simulation-notes/fuji_velvia_100.jpg)
 
-适合的观感（本文归纳）：反转片里反差最高，略偏品红，红蓝压深、黄提亮。适合风光与日出日落。注意本 App 的版本彩度只比原图高约 3%，并不浓艳。
+适合的观感（本文归纳）：反转片里反差最高，略偏品红，红蓝压深、黄提亮。适合风光与日出日落。注意这套实现里的版本彩度只比原图高约 3%，并不浓艳。
 
 ### PRV100 · Fujifilm Provia 100F
 
-![PRV100 前后对比与曲线](/assets/img/melo-film-looks/fuji_provia_100f.jpg)
+![PRV100 前后对比与曲线](/assets/img/film-simulation-notes/fuji_provia_100f.jpg)
 
 适合的观感（本文归纳）：最接近中性的一款，彩度偏低，中间调提亮，颗粒极细。适合想保留原色、只要一点胶片影调的场景。
 
 ### E100 · Kodak Ektachrome 100
 
-![E100 前后对比与曲线](/assets/img/melo-film-looks/kodak_ektachrome_100.jpg)
+![E100 前后对比与曲线](/assets/img/film-simulation-notes/kodak_ektachrome_100.jpg)
 
 适合的观感（本文归纳）：偏冷、彩度偏低、颗粒极细。适合清冷通透的风景与建筑。
 
 ### K64 · Kodak Kodachrome 64
 
-![K64 前后对比与曲线](/assets/img/melo-film-looks/kodak_kodachrome_64.jpg)
+![K64 前后对比与曲线](/assets/img/film-simulation-notes/kodak_kodachrome_64.jpg)
 
 适合的观感（本文归纳）：暖、黑场偏红、蓝色彩度大幅降低（蓝天变淡发灰），红色压深。适合复古旅行感。
 

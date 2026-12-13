@@ -1,5 +1,1481 @@
-<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="zh_CN"><generator uri="https://jekyllrb.com/" version="4.2.1">Jekyll</generator><link href="https://www.desgard.com/feed.xml" rel="self" type="application/atom+xml" /><link href="https://www.desgard.com/" rel="alternate" type="text/html" hreflang="zh_CN" /><updated>2023-09-14T20:18:23-08:00</updated><id>https://www.desgard.com/feed.xml</id><title type="html">一片瓜田</title><subtitle>I write more code to write less.
-</subtitle><author><name>冬瓜</name><email>gua@desgard.com</email></author><entry><title type="html">WWDC23 - What’s new in Swift</title><link href="https://www.desgard.com/2023/06/21/what's_new_in_swfit_2023.html" rel="alternate" type="text/html" title="WWDC23 - What’s new in Swift" /><published>2023-06-21T00:00:00-08:00</published><updated>2023-06-21T00:00:00-08:00</updated><id>https://www.desgard.com/2023/06/21/what's_new_in_swfit_2023</id><content type="html" xml:base="https://www.desgard.com/2023/06/21/what's_new_in_swfit_2023.html"><![CDATA[<blockquote>
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="zh_CN"><generator uri="https://jekyllrb.com/" version="4.2.1">Jekyll</generator><link href="https://www.desgard.com/feed.xml" rel="self" type="application/atom+xml" /><link href="https://www.desgard.com/" rel="alternate" type="text/html" hreflang="zh_CN" /><updated>2026-12-12T21:17:23-08:00</updated><id>https://www.desgard.com/feed.xml</id><title type="html">一片瓜田</title><subtitle>I write more code to write less.
+</subtitle><author><name>冬瓜</name><email>gua@desgard.com</email></author><entry><title type="html">Melo 的胶片模拟是怎么做的：从光谱模拟到 3D LUT</title><link href="https://www.desgard.com/2026/12/13/melo-film-looks.html" rel="alternate" type="text/html" title="Melo 的胶片模拟是怎么做的：从光谱模拟到 3D LUT" /><published>2026-12-13T00:00:00-08:00</published><updated>2026-12-13T00:00:00-08:00</updated><id>https://www.desgard.com/2026/12/13/melo-film-looks</id><content type="html" xml:base="https://www.desgard.com/2026/12/13/melo-film-looks.html"><![CDATA[<blockquote>
+  <p>摘要：以 Melo iOS 版为例，梳理一张照片从取景到成片的处理链路：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。</p>
+</blockquote>
+
+<p>给照片套一个“胶片滤镜”，看起来就是查一张 LUT 的事。但真正拆开看，要回答的问题并不少：颜色从哪里来？为什么同一套模拟跑出来的胶卷会长得很像？红色光晕和颗粒为什么不能写进 LUT？取景时看到的和拍出来的，又是不是同一张图？</p>
+
+<p>这篇文章以 Melo iOS 版为例，把这条链路从头到尾走一遍。Melo 目前有 <strong>23 个可选项：22 款胶片模拟 + 1 个不套任何胶片的 Toari 原色</strong>。</p>
+
+<p>先说明两点，避免误读：</p>
+
+<ul>
+  <li>文中的样张是<strong>脚本画出来的合成场景与色卡</strong>，不是实拍照片。它只能说明颜色和影调的变化方向，不能代表实拍观感。照片类配图由 App 自己的成像代码渲染，曲线直接读取出厂的 LUT 和颗粒数据。</li>
+  <li>后文每款胶卷的“适合的观感”是<strong>根据实测数据做的归纳</strong>，代码里并没有这类说明。</li>
+</ul>
+
+<h1 id="处理流程">处理流程</h1>
+
+<p>取景预览和成片走的是<strong>同一个颜色函数和同一张 LUT</strong>，成片只是在后面多接了几步。</p>
+
+<p><img src="/assets/img/melo-film-looks/flow_pipeline.png" alt="处理流程" style="width:100%;max-width:400px;display:block;margin:0 auto" /></p>
+
+<p>颜色阶段的顺序是固定的：自动白平衡 → 色温 / 曝光 / 对比 / 饱和（一个颜色矩阵） → 胶片 LUT → 胶卷固有光晕。成片阶段再依次叠手动光晕与柔光、锐化、日期戳、颗粒、相纸白边。</p>
+
+<p>后几步的顺序是按实物关系排的：<strong>日期戳是曝在胶片上的，所以压在颗粒下面；白边是相纸，所以在所有东西外面。</strong></p>
+
+<p>全程都在 gamma 编码的 sRGB 上运算，LUT 也按 sRGB 输入、sRGB 输出烘焙。这样做链路简单，取景和成片容易对齐；代价是软件曝光这类操作只是近似（增益 <code class="language-plaintext highlighter-rouge">1 + 0.22·EV</code>，偏移 <code class="language-plaintext highlighter-rouge">0.05·EV</code>），并不等价于在线性光下改曝光。拍摄页调的 EV 走的是相机硬件曝光，拍后预览和 RAW 调色里的 EV 才是这个软件矩阵。</p>
+
+<h2 id="取景和成片并不完全一样">取景和成片并不完全一样</h2>
+
+<p>取景不做自动白平衡估计（相机自身的白平衡仍在工作），也不显示颗粒、日期戳和白边。所以开着自动白平衡时，<strong>成片可能比取景更接近中性</strong>。</p>
+
+<p>自动白平衡用的是受限的灰世界估计：</p>
+
+<ul>
+  <li>先把画面缩到长边 96 像素；</li>
+  <li>只让不过暗、不过曝且饱和度低（≤ 0.28）的像素参与，天空、植物和鲜艳物体被排除在外，避免整张图被洗成灰色；</li>
+  <li>修正量只应用 80%，暖光应该保留一点暖意；</li>
+  <li>单通道增益限制在 0.78–1.30，中性像素太少时干脆不处理。</li>
+</ul>
+
+<p>手动色温以 5500 K 为不变点，范围 2500–9500 K，按黑体色近似算通道增益并保持亮度；开着自动白平衡时手动色温不生效。</p>
+
+<h2 id="raw">RAW</h2>
+
+<p>开启 RAW 后，相机同时给出 DNG 底片，成片直接用 <code class="language-plaintext highlighter-rouge">CIRAWFilter</code> 的默认参数从 DNG 显影，不进拍后预览页（前置摄像头不支持 RAW）。当次成片和之后的 RAW 调色从同一个起点出发，所以<strong>相同的参数能得到相同的照片</strong>。</p>
+
+<h1 id="胶片-lut-是怎么烘焙出来的">胶片 LUT 是怎么烘焙出来的</h1>
+
+<p>胶片颜色不是手调的滤镜，而是用 <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> 0.3.4 模拟“底片 → 放大机 → 相纸”的结果，再采样成 33×33×33、每通道 16 位的查找表。</p>
+
+<p><img src="/assets/img/melo-film-looks/flow_bake.png" alt="LUT 烘焙流程" style="width:100%;max-width:360px;display:block;margin:0 auto" /></p>
+
+<p>单张表是 33³ × 3 通道 × 2 字节，约 211 KB，运行时交给 Core Image 的 <code class="language-plaintext highlighter-rouge">CIColorCube</code> 做插值。<strong>同一张表同时驱动实时取景和成片</strong>，颜色一致性是这样保证的。</p>
+
+<h2 id="为什么不能直接用模拟结果">为什么不能直接用模拟结果</h2>
+
+<p>spektrafilm 会把每一对底片和相纸都校到中性灰。这对模拟本身是合理的，但会<strong>抹掉大部分胶卷之间的差别</strong>。所以烘焙每一款时，另外单独给了四个量：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>参数</th>
+      <th>含义</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>目标 a*</td>
+      <td>中灰在 Lab 里的绿(-) / 品红(+)，按强度 100% 的 LUT 计</td>
+    </tr>
+    <tr>
+      <td>目标 b*</td>
+      <td>中灰的蓝(-) / 黄(+)</td>
+    </tr>
+    <tr>
+      <td>反差</td>
+      <td>底片密度曲线 gamma，1 为原样</td>
+    </tr>
+    <tr>
+      <td>DIR</td>
+      <td>DIR 成色剂用量，控制饱和度，1 为原样</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>反差和 DIR 是模拟里本来就有的物理参数，直接改就行。色偏要分两种情况。</p>
+
+<h2 id="负片反解放大机滤色片">负片：反解放大机滤色片</h2>
+
+<p>负片要经过打印，色偏自然应该在打印环节产生：调放大机的品红、黄两个滤色片。问题是我们知道想要的结果 (a<em>, b</em>)，不知道滤色片该偏多少，只能反解。</p>
+
+<p>做法是一个二维的求根：先用 9×9×9 的小 LUT 探测中灰（边长取奇数，正中间那个格点刚好是中灰），用两次扰动估出初始雅可比矩阵，再用 Broyden 法迭代，直到 a<em>、b</em> 与目标相差都小于 0.5。用 Broyden 而不是固定雅可比，是因为偏得远的胶卷响应很不均匀。解出的滤色片偏移量只打印在终端，仓库里没有记录。</p>
+
+<h2 id="反转片直接在表上加色偏">反转片：直接在表上加色偏</h2>
+
+<p>反转片没有打印环节，胶片直接扫描，也就没有滤色片可调。这里是在烘焙后的表上，于 Lab 空间给中间调加色偏，权重是</p>
+
+\[w = \sin\left(\pi \cdot \frac{L^*}{100}\right)\]
+
+<p>中灰处最大，向黑白两端衰减到 0，纯黑和纯白不会被染色。</p>
+
+<h2 id="黑白场与灰轴">黑白场与灰轴</h2>
+
+<p>模拟输出的黑白场是偏灰的，所以要做一步收尾：</p>
+
+<ol>
+  <li>把黑场、白场线性重映射到 0.02 / 0.98；</li>
+  <li>灰轴上的 S 曲线只保留 55%，让影调软下来，同时尽量不动色偏和饱和度。</li>
+</ol>
+
+<p>经过这一步，LUT 的黑场大约落在 0.011、白场大约落在 0.989，各通道因色偏而不同（多数胶卷蓝通道的黑场更高）。</p>
+
+<h2 id="两个近似模拟">两个近似模拟</h2>
+
+<p>spektrafilm 没有 ColorPlus 200 和 CineStill 800T 的档案，所以这两款是<strong>近似</strong>：CP200 用 Gold 200 的底片换一张相纸，C800T 用 Vision3 500T 印在照片相纸上。</p>
+
+<h2 id="两个二次调色">两个二次调色</h2>
+
+<p>UM400 和 5207 在烘焙结果之上，又在 CIE Lab 里处理了一遍。</p>
+
+<p>UM400：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>项目</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>明度曲线控制点（输入 → 目标亮度）</td>
+      <td>0→0.03、0.078→0.124、0.159→0.245、0.393→0.470、0.604→0.598、0.752→0.715、0.897→0.832、0.944→0.903、1.0→0.975</td>
+    </tr>
+    <tr>
+      <td>曲线应用比例</td>
+      <td>0.8</td>
+    </tr>
+    <tr>
+      <td>整体彩度</td>
+      <td>× 0.97</td>
+    </tr>
+    <tr>
+      <td>暗部彩度</td>
+      <td>L* = 0 处再 × 0.80，到 L* = 45 渐退</td>
+    </tr>
+    <tr>
+      <td>暗部冷暖</td>
+      <td>b* -1.2（略偏冷），同样到 L* = 45 渐退</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/melo-film-looks/grade_kodak_ultramax_400.jpg" alt="UM400 二次调色前后" /></p>
+
+<p>5207：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>项目</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>明度曲线 L*（输入→输出）</td>
+      <td>0→2.5、10→13、25→28、50→52、75→74.5、90→87.8、100→97</td>
+    </tr>
+    <tr>
+      <td>整体彩度</td>
+      <td>× 0.86</td>
+    </tr>
+    <tr>
+      <td>色偏（中间调）</td>
+      <td>a* +0.8、b* -2.5（偏冷），向黑白两端衰减，天空处减弱 80%</td>
+    </tr>
+    <tr>
+      <td>肤色（色相 50° ± 35°）</td>
+      <td>彩度 +10%，L* +2.0</td>
+    </tr>
+    <tr>
+      <td>绿色（135° ± 55°）</td>
+      <td>彩度 -8%，色相 -7°（转向橄榄）</td>
+    </tr>
+    <tr>
+      <td>天空（275° ± 55°）</td>
+      <td>彩度 +12%，色相不偏移</td>
+    </tr>
+    <tr>
+      <td>高光彩度</td>
+      <td>L* 72 → 96 逐步降低，最多 -35%（让白色呈柔和奶白）</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/melo-film-looks/grade_kodak_5207.jpg" alt="5207 二次调色前后" /></p>
+
+<h2 id="强度为什么只混-80">强度为什么只混 80%</h2>
+
+<p>滑杆上的“强度 100%”，实际是把 LUT 与原色按 0.8 混合：</p>
+
+\[out = in + (LUT(in) - in) \times strength \times 0.8\]
+
+<p>原因很直接：<strong>满强度的对比太硬了。</strong> 所有胶卷共用这一个系数和同一套默认值，没有按胶卷区分：默认胶卷 Toari、强度 100%、颗粒 70%、自动白平衡开，曝光 / 对比 / 饱和 / 光晕 / 柔光 / 锐化均为 0。</p>
+
+<p><img src="/assets/img/melo-film-looks/strength.jpg" alt="强度 0–100% 的差别（G200）" /></p>
+
+<p>混合是在 CPU 上直接对表做的，得到的浮点 cube 按 1% 一档缓存，最多留 12 份。</p>
+
+<p><strong>下文所有“实测”数字和颜色配图，都按默认强度（LUT 混合 80%）、不加颗粒计算。</strong></p>
+
+<h1 id="光晕lut-做不了的事">光晕：LUT 做不了的事</h1>
+
+<p>LUT 是逐像素映射，<strong>一个像素的输出只由它自己决定</strong>，做不出向周围扩散的光。所以光晕必须是单独的空间处理。模糊半径都按照片短边的比例给，取景、预览和全尺寸导出看到的光晕大小才会一致。</p>
+
+<h2 id="c800t-的固有光晕">C800T 的固有光晕</h2>
+
+<p>CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射回来，让周围的红色层再次曝光。23 个选项里只有它带这个效果。</p>
+
+<p><img src="/assets/img/melo-film-looks/flow_halation.png" alt="C800T 光晕流程" /></p>
+
+<p>几个细节值得说一下：</p>
+
+<ul>
+  <li><strong>高光要从套 LUT 之前的画面里找</strong>。胶片 LUT 会压缩高光，套完再找就不准了。</li>
+  <li><strong>取 RGB 三通道最大值而不是亮度</strong>，这样彩色灯和霓虹招牌也能发光。</li>
+  <li><strong>0.80 起泛、0.99 全泛，再平方</strong>：灯和过曝的窗户会发光，白纸和白墙几乎不会。</li>
+  <li><strong>先膨胀再腐蚀</strong>，把高光里的细小暗部填掉，白色标签上的字才不会被红光糊住。</li>
+  <li><strong>从模糊结果里减掉高光本体</strong>，只保留溢出去的光，否则光源自己会变成粉色。</li>
+  <li>两层模糊分别是贴边的橙红色细环（短边 0.6%）和更宽、更淡的红色泛光（短边 2.2%）。</li>
+</ul>
+
+<p><img src="/assets/img/melo-film-looks/halation.jpg" alt="C800T 光晕对比" /></p>
+
+<p>强度跟随胶片强度（默认 1.0，这里<strong>不乘 0.8</strong>），取景里也能看到。</p>
+
+<h2 id="手动光晕和柔光">手动光晕和柔光</h2>
+
+<p>RAW 调色里另有两个滑杆，任何胶卷和 Toari 都可用，默认 0：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>效果</th>
+      <th>取光阈值（亮度）</th>
+      <th>模糊半径</th>
+      <th>颜色与叠加</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>柔光</td>
+      <td>&gt; 0.6，再乘原色</td>
+      <td>短边 2.5%</td>
+      <td>保持光源本色，滤色叠加</td>
+    </tr>
+    <tr>
+      <td>光晕</td>
+      <td>&gt; 0.75</td>
+      <td>短边 1.2%</td>
+      <td>R × 2.2、G × 0.70、B × 0.18（均再乘滑杆值），滤色叠加</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>它们和 C800T 的固有光晕是两套独立实现，也要简单一些：按亮度取光、不扣除高光本体。这里有一个明显的局限，<strong>大面积白色区域上的深色细节会被染色或冲淡。</strong></p>
+
+<p><img src="/assets/img/melo-film-looks/glow_sliders.jpg" alt="强度 50% 与手动滑杆" /></p>
+
+<h1 id="颗粒测出来而不是随手加噪声">颗粒：测出来，而不是随手加噪声</h1>
+
+<p>做法是对每款胶卷档案，用 spektrafilm 模拟一组纯灰色块（像素尺寸按 35 mm 画幅扫成 4000 px 宽来设定），在 13 个灰度级上测出两样东西：</p>
+
+<ol>
+  <li>各通道噪声的标准差随明暗怎么变，插值成 17 个点的曲线；</li>
+  <li>中间调里三个通道噪声之间的相关系数。</li>
+</ol>
+
+<p>App 里按像素当前值查表得到噪声幅度，再叠到画面上。</p>
+
+<p><img src="/assets/img/melo-film-looks/grain_curves.png" alt="各胶卷颗粒曲线" /></p>
+
+<h2 id="让三个通道像胶片">让三个通道“像胶片”</h2>
+
+<p>如果三个通道各加各的独立噪声，看起来是数码噪点；一起起伏，才像胶片的质感。处理上分两部分：按该胶卷的通道相关性，用相关矩阵的 Cholesky 分解把独立噪声变换成相关噪声；再让 G、B 通道按 0.7 的比例共享 R 通道的亮度噪声。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>环节</th>
+      <th>数值</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>强度</td>
+      <td>实测 σ × 滑杆 × 0.3</td>
+    </tr>
+    <tr>
+      <td>小图补偿</td>
+      <td>× min(4000 / 长边, 1.5)，像素越少颗粒越明显</td>
+    </tr>
+    <tr>
+      <td>噪声纹理</td>
+      <td>1024×1024 高斯白噪声，做一次 3 点模糊（邻点权重 0.34）</td>
+    </tr>
+    <tr>
+      <td>随机种子</td>
+      <td>每张照片一个，随调色参数保存</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>胶片颗粒接近像素大小，所以白噪声只做很轻的模糊（相邻像素相关约 0.4）。种子随参数一起保存，<strong>同一张照片重新显影，颗粒纹理不会变</strong>。</p>
+
+<p><img src="/assets/img/melo-film-looks/grain_mid.png" alt="中灰颗粒强度排序" /></p>
+
+<p>纯灰块实际渲染结果，最近邻放大 5 倍（默认 70%，4000 px 宽）：</p>
+
+<p><img src="/assets/img/melo-film-looks/grain_crops.jpg" alt="颗粒实际渲染" /></p>
+
+<p>整体规律：四款反转片的颗粒远细于负片，FJ400、FJC200 和 PT800+2 最粗。</p>
+
+<h1 id="烘焙结果总览">烘焙结果总览</h1>
+
+<p>同一张合成场景和同一张色卡，过一遍全部 23 项。原图如下：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>合成场景</th>
+      <th>合成夜景</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><img src="/assets/img/melo-film-looks/sample_day.jpg" alt="合成场景原图" /></td>
+      <td><img src="/assets/img/melo-film-looks/sample_night.jpg" alt="合成夜景原图" /></td>
+    </tr>
+  </tbody>
+</table>
+
+<p><img src="/assets/img/melo-film-looks/contact_day.jpg" alt="合成场景过全部胶卷" /></p>
+
+<p><img src="/assets/img/melo-film-looks/contact_chart.jpg" alt="色卡过全部胶卷" /></p>
+
+<p>中灰色偏在 a* / b* 平面上的分布，可以一眼看出各款的冷暖走向：</p>
+
+<p><img src="/assets/img/melo-film-looks/cast_map.png" alt="中灰色偏分布" /></p>
+
+<p>反差、彩度和黑白场。其中“中间调对比”是输入灰度 0.35 到 0.65 之间的 L* 差相对原图的比值，“平均彩度”是色卡彩色色块的 Lab 彩度总和相对原图的比值：</p>
+
+<p><img src="/assets/img/melo-film-looks/tone_chroma.png" alt="反差、彩度、黑白场" /></p>
+
+<p>各通道灰阶曲线。高于 0 表示该通道被提亮，<strong>三条线分开的地方就是色偏所在的影调</strong>：</p>
+
+<p><img src="/assets/img/melo-film-looks/grey_curves.png" alt="各通道灰阶曲线" /></p>
+
+<h2 id="烘焙参数">烘焙参数</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>底层数据</th>
+      <th>输出</th>
+      <th style="text-align: right">a*</th>
+      <th style="text-align: right">b*</th>
+      <th style="text-align: right">反差</th>
+      <th style="text-align: right">DIR</th>
+      <th style="text-align: center">近似</th>
+      <th style="text-align: center">二次调色</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>Kodak UltraMax 400</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1.5</td>
+      <td style="text-align: right">7</td>
+      <td style="text-align: right">1.08</td>
+      <td style="text-align: right">1.2</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">有</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>Kodak Gold 200</td>
+      <td>Kodak Supra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">5</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">是</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>Kodak Gold 200</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">12</td>
+      <td style="text-align: right">1.04</td>
+      <td style="text-align: right">1.15</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>Kodak Ektar 100</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1.08</td>
+      <td style="text-align: right">1.25</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>Fujifilm Superia X-TRA 400</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.15</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>Fujifilm C200</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-7</td>
+      <td style="text-align: right">-3</td>
+      <td style="text-align: right">0.92</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>Fujifilm Pro 400H</td>
+      <td>Fujifilm Crystal Archive Type II</td>
+      <td style="text-align: right">-5</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT400</td>
+      <td>Kodak Portra 400</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1.5</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">0.92</td>
+      <td style="text-align: right">0.9</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>Kodak Portra 160</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.84</td>
+      <td style="text-align: right">0.75</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>Kodak Portra 800</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">7</td>
+      <td style="text-align: right">0.96</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>Kodak Portra 800（增感 +1 档案）</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">8</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>Kodak Portra 800（增感 +2 档案）</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">2</td>
+      <td style="text-align: right">4</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">0.75</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>C800T</td>
+      <td>Kodak Vision3 500T</td>
+      <td>Kodak Portra Endura</td>
+      <td style="text-align: right">-2</td>
+      <td style="text-align: right">-11</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">是</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>Kodak Vision3 250D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">有</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>Kodak Vision3 500T</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">-3</td>
+      <td style="text-align: right">-7</td>
+      <td style="text-align: right">0.94</td>
+      <td style="text-align: right">0.85</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>Kodak Vision3 50D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>Kodak Vision3 200T</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">0.98</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>Kodak Verita 200D</td>
+      <td>Kodak 2383</td>
+      <td style="text-align: right">2</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1.05</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>VLV100</td>
+      <td>Fujifilm Velvia 100</td>
+      <td>扫描</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1.02</td>
+      <td style="text-align: right">1.1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>Fujifilm Provia 100F</td>
+      <td>扫描</td>
+      <td style="text-align: right">0</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">0.95</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>Kodak Ektachrome 100</td>
+      <td>扫描</td>
+      <td style="text-align: right">-1</td>
+      <td style="text-align: right">-4</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>Kodak Kodachrome 64</td>
+      <td>扫描</td>
+      <td style="text-align: right">3</td>
+      <td style="text-align: right">6</td>
+      <td style="text-align: right">1.04</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: center">—</td>
+      <td style="text-align: center">—</td>
+    </tr>
+  </tbody>
+</table>
+
+<h1 id="逐款观察">逐款观察</h1>
+
+<p>每张配图包含：左右对半的原图与胶片对比（场景、色卡与灰阶）、各通道灰阶曲线、色相偏移和饱和度随输入色相的变化（用 HSV 饱和度 0.55、明度 0.70 的色环采样）。</p>
+
+<p>色块表中的数值是相对原图的变化，依次为 ΔL*（明度）/ 彩度 / 色相角度。彩度变化包含整体色偏的贡献，所以暖调胶卷的肤色彩度会涨很多。</p>
+
+<h2 id="toari-原色">Toari 原色</h2>
+
+<p><img src="/assets/img/melo-film-looks/sample_chart.jpg" alt="Toari 原图色卡" /></p>
+
+<p>Toari 不加载 LUT，强度滑杆对它没有作用。裁切、白平衡、色温等调整以及日期戳、白边仍然生效，<strong>颗粒也照样会加</strong>（默认档案的数值与 Portra 400 完全相同）。想要完全不处理的画面，需要把颗粒调到 0、关掉自动白平衡。</p>
+
+<h2 id="负片--日常彩色卷">负片 · 日常彩色卷</h2>
+
+<p>日常负片之间的差别主要在色偏方向和中间调反差：Kodak 几款偏暖，Fujifilm 几款偏青绿。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>8 / 9 / 18</td>
+      <td>247 / 247 / 236</td>
+      <td>a* +1.3 / b* +5.8</td>
+      <td style="text-align: right">100%</td>
+      <td style="text-align: right">110%</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>2 / 2 / 14</td>
+      <td>253 / 253 / 238</td>
+      <td>a* +2.5 / b* +4.1</td>
+      <td style="text-align: right">123%</td>
+      <td style="text-align: right">106%</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>2 / 2 / 14</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +0.9 / b* +10.0</td>
+      <td style="text-align: right">125%</td>
+      <td style="text-align: right">110%</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>2 / 2 / 14</td>
+      <td>253 / 249 / 250</td>
+      <td>a* +2.5 / b* +2.5</td>
+      <td style="text-align: right">126%</td>
+      <td style="text-align: right">120%</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>3 / 14 / 23</td>
+      <td>253 / 253 / 245</td>
+      <td>a* -3.1 / b* +0.8</td>
+      <td style="text-align: right">137%</td>
+      <td style="text-align: right">120%</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>3 / 11 / 19</td>
+      <td>247 / 253 / 250</td>
+      <td>a* -5.6 / b* -2.4</td>
+      <td style="text-align: right">128%</td>
+      <td style="text-align: right">107%</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>3 / 10 / 16</td>
+      <td>248 / 253 / 250</td>
+      <td>a* -4.4 / b* -0.9</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">93%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>+0.8 / +83% / +4°</td>
+      <td>+4.3 / +30% / -3°</td>
+      <td>+2.5 / +20% / -12°</td>
+      <td>+4.4 / +10% / +10°</td>
+      <td>-4.8 / -8% / -13°</td>
+      <td>+5.6 / -3% / -4°</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>+6.7 / +69% / -2°</td>
+      <td>+7.4 / -2% / -5°</td>
+      <td>+0.2 / +29% / -16°</td>
+      <td>-0.5 / +13% / +10°</td>
+      <td>-2.3 / -6% / -13°</td>
+      <td>+3.3 / -17% / -10°</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>+3.4 / +98% / +6°</td>
+      <td>+5.1 / +4% / -12°</td>
+      <td>-2.0 / +30% / -14°</td>
+      <td>-0.3 / +17% / +11°</td>
+      <td>-3.7 / -6% / -15°</td>
+      <td>+2.3 / -10% / -8°</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>-2.9 / +109% / +0°</td>
+      <td>+1.2 / +67% / -2°</td>
+      <td>-4.3 / +26% / -10°</td>
+      <td>-0.9 / +17% / +10°</td>
+      <td>-5.3 / -7% / -18°</td>
+      <td>+2.5 / +7% / -5°</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>+5.0 / +82% / +12°</td>
+      <td>+1.6 / +54% / -2°</td>
+      <td>+3.9 / +56% / -1°</td>
+      <td>-0.8 / +10% / +7°</td>
+      <td>+4.4 / -4% / -2°</td>
+      <td>-4.2 / +15% / +3°</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>+8.2 / +7% / +11°</td>
+      <td>+6.3 / +28% / -14°</td>
+      <td>+3.8 / +44% / +3°</td>
+      <td>-1.5 / +5% / +6°</td>
+      <td>+3.3 / -5% / -4°</td>
+      <td>-1.8 / -6% / -4°</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>+7.4 / -19% / +12°</td>
+      <td>+7.9 / +1% / -16°</td>
+      <td>+4.8 / +20% / -0°</td>
+      <td>-1.0 / -4% / +4°</td>
+      <td>+3.4 / -10% / -4°</td>
+      <td>+1.3 / -23% / -12°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>UM400</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.188、rb -0.057、gb 0.379</td>
+    </tr>
+    <tr>
+      <td>CP200</td>
+      <td>1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387；数据取自 Kodak Gold 200</td>
+    </tr>
+    <tr>
+      <td>G200</td>
+      <td>1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387</td>
+    </tr>
+    <tr>
+      <td>EKT100</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.191、rb -0.052、gb 0.371</td>
+    </tr>
+    <tr>
+      <td>FJ400</td>
+      <td>2.5 / 2.1 / 3.1 码值；通道相关 rg 0.128、rb -0.04、gb 0.331</td>
+    </tr>
+    <tr>
+      <td>FJC200</td>
+      <td>2.0 / 1.8 / 3.0 码值；通道相关 rg 0.109、rb -0.06、gb 0.319</td>
+    </tr>
+    <tr>
+      <td>PRO400H</td>
+      <td>1.8 / 1.3 / 2.0 码值；通道相关 rg 0.127、rb -0.037、gb 0.313</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="um400--kodak-ultramax-400">UM400 · Kodak UltraMax 400</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_ultramax_400.jpg" alt="UM400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：中间调对比与原图持平（全部胶卷里最平），黑场偏高、白场偏低，暖而偏黄。适合反差大的日常街拍、室内暖光，想要柔和不死黑时。</p>
+
+<h3 id="cp200--kodak-colorplus-200">CP200 · Kodak ColorPlus 200</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_colorplus_200.jpg" alt="CP200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暖、略偏品红，中间调对比比 G200 略低一点，黄味约为 G200 的四成。适合人像与生活记录里想要温和暖调的场合。</p>
+
+<h3 id="g200--kodak-gold-200">G200 · Kodak Gold 200</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_gold_200.jpg" alt="G200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里中灰最黄，暗部偏蓝黄分离明显，对比偏高。适合晴天、黄昏和想强调金黄色的画面；白色物体会明显发黄。</p>
+
+<h3 id="ekt100--kodak-ektar-100">EKT100 · Kodak Ektar 100</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_ektar_100.jpg" alt="EKT100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：彩度与 FJ400 并列最高（色卡平均约 120%），反差也高，中间调压暗。适合风光、建筑、色块鲜明的题材；人像肤色彩度会加倍左右，偏红橙。</p>
+
+<h3 id="fj400--fujifilm-superia-x-tra-400">FJ400 · Fujifilm Superia X-TRA 400</h3>
+
+<p><img src="/assets/img/melo-film-looks/fuji_400.jpg" alt="FJ400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青绿、彩度高、反差高，黑场的蓝绿抬起明显，颗粒偏粗。适合阴天街景、植物、想要“富士绿”的画面。</p>
+
+<h3 id="fjc200--fujifilm-c200">FJC200 · Fujifilm C200</h3>
+
+<p><img src="/assets/img/melo-film-looks/fuji_c200.jpg" alt="FJC200 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：负片里偏绿偏青最强的一款，中间调明显提亮。适合树荫、水边、清爽的夏日画面；肤色会被提亮并转向黄。</p>
+
+<h3 id="pro400h--fujifilm-pro-400h">PRO400H · Fujifilm Pro 400H</h3>
+
+<p><img src="/assets/img/melo-film-looks/fuji_pro_400h.jpg" alt="PRO400H 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青绿、中间调最亮之一、彩度低于原图，对比温和。适合高调人像、白色背景和清淡的日系画面。</p>
+
+<h2 id="负片--portra-人像卷">负片 · Portra 人像卷</h2>
+
+<p>Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单独的档案（push1 / push2），增感效果来自档案本身。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>2 / 2 / 12</td>
+      <td>253 / 253 / 249</td>
+      <td>a* +1.3 / b* +2.5</td>
+      <td style="text-align: right">119%</td>
+      <td style="text-align: right">99%</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>2 / 2 / 10</td>
+      <td>247 / 253 / 253</td>
+      <td>a* +0.9 / b* -0.9</td>
+      <td style="text-align: right">115%</td>
+      <td style="text-align: right">88%</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>2 / 2 / 12</td>
+      <td>253 / 253 / 244</td>
+      <td>a* +2.6 / b* +6.0</td>
+      <td style="text-align: right">119%</td>
+      <td style="text-align: right">104%</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>2 / 2 / 19</td>
+      <td>252 / 251 / 242</td>
+      <td>a* +2.4 / b* +6.2</td>
+      <td style="text-align: right">135%</td>
+      <td style="text-align: right">116%</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>2 / 2 / 18</td>
+      <td>253 / 251 / 249</td>
+      <td>a* +1.8 / b* +3.0</td>
+      <td style="text-align: right">139%</td>
+      <td style="text-align: right">106%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>+5.5 / +23% / +1°</td>
+      <td>+7.6 / +5% / -6°</td>
+      <td>+0.7 / +12% / -21°</td>
+      <td>-1.0 / +3% / +5°</td>
+      <td>-1.7 / -7% / -12°</td>
+      <td>+4.7 / -20% / -13°</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>+5.9 / -11% / -1°</td>
+      <td>+9.1 / +2% / -6°</td>
+      <td>+1.8 / -8% / -19°</td>
+      <td>+0.6 / -6% / +3°</td>
+      <td>-1.2 / -12% / -12°</td>
+      <td>+8.2 / -26% / -17°</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>+5.4 / +51% / +3°</td>
+      <td>+6.4 / -0% / -4°</td>
+      <td>+0.8 / +19% / -20°</td>
+      <td>-0.4 / +10% / +8°</td>
+      <td>-1.8 / -6% / -12°</td>
+      <td>+2.5 / -12% / -8°</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>-0.5 / +110% / +5°</td>
+      <td>-0.3 / +44% / -4°</td>
+      <td>-3.9 / +24% / -6°</td>
+      <td>-0.9 / +11% / +9°</td>
+      <td>-2.2 / -8% / -12°</td>
+      <td>-1.2 / +12% / -1°</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>+4.6 / +59% / +3°</td>
+      <td>+3.1 / +27% / -7°</td>
+      <td>-3.8 / +13% / -9°</td>
+      <td>-2.3 / +4% / +8°</td>
+      <td>-2.7 / -8% / -14°</td>
+      <td>-1.9 / -6% / -4°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PT400</td>
+      <td>1.8 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.049、gb 0.367</td>
+    </tr>
+    <tr>
+      <td>PT160</td>
+      <td>1.5 / 1.1 / 2.0 码值；通道相关 rg 0.155、rb -0.064、gb 0.355</td>
+    </tr>
+    <tr>
+      <td>PT800</td>
+      <td>1.7 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.053、gb 0.369</td>
+    </tr>
+    <tr>
+      <td>PT800+1</td>
+      <td>2.2 / 1.4 / 2.4 码值；通道相关 rg 0.202、rb -0.046、gb 0.365</td>
+    </tr>
+    <tr>
+      <td>PT800+2</td>
+      <td>2.6 / 1.6 / 2.9 码值；通道相关 rg 0.205、rb -0.053、gb 0.386</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="pt400--kodak-portra-400">PT400 · Kodak Portra 400</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_portra_400.jpg" alt="PT400 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻微暖调、彩度接近原图、中间调提亮，蓝色被压淡。通用性最好，适合人像与旅行记录。</p>
+
+<h3 id="pt160--kodak-portra-160">PT160 · Kodak Portra 160</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_portra_160.jpg" alt="PT160 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：接近中性略冷、彩度低（约 88%）、暗部几乎不压深。适合影棚感、柔光人像和浅色场景。</p>
+
+<h3 id="pt800--kodak-portra-800">PT800 · Kodak Portra 800</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_portra_800.jpg" alt="PT800 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：比 PT400 明显更暖更黄，彩度略高。适合室内暖光和傍晚。</p>
+
+<h3 id="pt8001--portra-800-增感一档">PT800+1 · Portra 800 增感一档</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_portra_800_push1.jpg" alt="PT800+1 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暗部明显压深、反差和彩度上升，中间调变暗。适合想要更“硬”的夜间暖光画面。</p>
+
+<h3 id="pt8002--portra-800-增感两档">PT800+2 · Portra 800 增感两档</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_portra_800_push2.jpg" alt="PT800+2 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里中间调对比最高，但因烘焙时把 DIR 成色剂压到 0.75，彩度和暖度反而低于 +1。颗粒也明显变粗。适合强反差、颗粒感题材。</p>
+
+<h3 id="portra-系列横向对比">Portra 系列横向对比</h3>
+
+<p><img src="/assets/img/melo-film-looks/family_portra.png" alt="Portra 160 / 400 / 800" /></p>
+
+<p><img src="/assets/img/melo-film-looks/family_portra800.png" alt="Portra 800 增感三档" /></p>
+
+<h2 id="电影卷">电影卷</h2>
+
+<p>除 C800T 外，这几款都印在 Kodak 2383（电影放映正片）上，而不是照片相纸。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>2 / 2 / 14</td>
+      <td>236 / 252 / 252</td>
+      <td>a* -1.6 / b* -9.8</td>
+      <td style="text-align: right">121%</td>
+      <td style="text-align: right">102%</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>10 / 12 / 11</td>
+      <td>246 / 245 / 236</td>
+      <td>a* +0.6 / b* +1.0</td>
+      <td style="text-align: right">107%</td>
+      <td style="text-align: right">84%</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>2 / 4 / 4</td>
+      <td>252 / 253 / 248</td>
+      <td>a* -2.6 / b* -6.1</td>
+      <td style="text-align: right">113%</td>
+      <td style="text-align: right">86%</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>2 / 8 / 2</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +0.0 / b* +0.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">100%</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>2 / 5 / 3</td>
+      <td>253 / 253 / 243</td>
+      <td>a* -0.9 / b* -3.4</td>
+      <td style="text-align: right">113%</td>
+      <td style="text-align: right">95%</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>2 / 10 / 4</td>
+      <td>252 / 252 / 237</td>
+      <td>a* +1.8 / b* +2.5</td>
+      <td style="text-align: right">115%</td>
+      <td style="text-align: right">101%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>+0.9 / -29% / +3°</td>
+      <td>+2.3 / +56% / +0°</td>
+      <td>-2.9 / +3% / -4°</td>
+      <td>-6.3 / -9% / +5°</td>
+      <td>-3.7 / -10% / -7°</td>
+      <td>+0.1 / +6% / -3°</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>+7.0 / +11% / +3°</td>
+      <td>+6.4 / -8% / -11°</td>
+      <td>+2.9 / -7% / -15°</td>
+      <td>+0.8 / -12% / +5°</td>
+      <td>-2.1 / -23% / -10°</td>
+      <td>+2.9 / -30% / -12°</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>+4.6 / -38% / +2°</td>
+      <td>+6.3 / +13% / -8°</td>
+      <td>+1.1 / -4% / +2°</td>
+      <td>-3.8 / -20% / +2°</td>
+      <td>-2.3 / -14% / -6°</td>
+      <td>+3.0 / -24% / -12°</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>+4.7 / +27% / +5°</td>
+      <td>+3.9 / +16% / -5°</td>
+      <td>+0.5 / +22% / -9°</td>
+      <td>-3.7 / -4% / +7°</td>
+      <td>-1.4 / -6% / -11°</td>
+      <td>-0.7 / -22% / -9°</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>+4.5 / -16% / +3°</td>
+      <td>+5.1 / +15% / -3°</td>
+      <td>+1.2 / +15% / -9°</td>
+      <td>-4.3 / -13% / +4°</td>
+      <td>-1.5 / -7% / -9°</td>
+      <td>+0.9 / -18% / -8°</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>+4.0 / +41% / +4°</td>
+      <td>+4.1 / +10% / -5°</td>
+      <td>-0.8 / +28% / -16°</td>
+      <td>-5.1 / -3% / +7°</td>
+      <td>-3.6 / -6% / -14°</td>
+      <td>+0.0 / -28% / -12°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C800T</td>
+      <td>2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373；数据取自 Vision3 500T，与 5219 相同</td>
+    </tr>
+    <tr>
+      <td>5207</td>
+      <td>2.0 / 1.4 / 2.1 码值；通道相关 rg 0.276、rb -0.014、gb 0.312</td>
+    </tr>
+    <tr>
+      <td>5219</td>
+      <td>2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373</td>
+    </tr>
+    <tr>
+      <td>5203</td>
+      <td>1.7 / 1.1 / 1.7 码值；通道相关 rg 0.284、rb 0.021、gb 0.3</td>
+    </tr>
+    <tr>
+      <td>5213</td>
+      <td>1.8 / 1.2 / 1.8 码值；通道相关 rg 0.287、rb -0.002、gb 0.309</td>
+    </tr>
+    <tr>
+      <td>V200D</td>
+      <td>1.8 / 1.1 / 1.8 码值；通道相关 rg 0.231、rb 0.015、gb 0.275</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="c800t--cinestill-800t">C800T · CineStill 800T</h3>
+
+<p><img src="/assets/img/melo-film-looks/cinestill_800t.jpg" alt="C800T 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：全部胶卷里最冷最蓝，高光带红色光晕。适合夜景、霓虹、钨丝灯；日光下整体发蓝。</p>
+
+<h3 id="5207--kodak-vision3-250d">5207 · Kodak Vision3 250D</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_5207.jpg" alt="5207 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：黑场抬起、高光收得最多、彩度低（约 84%），整体柔而灰，绿色转向橄榄。适合想要低饱和电影感的日间场景。</p>
+
+<h3 id="5219--kodak-vision3-500t">5219 · Kodak Vision3 500T</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_5219.jpg" alt="5219 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏青蓝、彩度低，肤色彩度降得最多（人像会偏苍白）。适合夜景和冷调叙事画面。</p>
+
+<h3 id="5203--kodak-vision3-50d">5203 · Kodak Vision3 50D</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_5203.jpg" alt="5203 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：中灰几乎中性，暗部偏绿、高光偏黄，彩度与原图持平。适合日光下的通用电影感。</p>
+
+<h3 id="5213--kodak-vision3-200t">5213 · Kodak Vision3 200T</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_5213.jpg" alt="5213 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻度冷调，强度约为 5219 的一半多。适合阴天、室内与傍晚的冷调画面。</p>
+
+<h3 id="v200d--kodak-verita-200d">V200D · Kodak Verita 200D</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_verita_200d.jpg" alt="V200D 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：轻度暖、略偏品红，暗部偏绿，红色压深。适合日光人像与带暖意的电影感。</p>
+
+<h2 id="反转片幻灯片">反转片（幻灯片）</h2>
+
+<p>反转片没有打印环节，直接扫描，色偏是在表上加的。</p>
+
+<p><strong>实测（默认强度）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>黑场 RGB</th>
+      <th>白场 RGB</th>
+      <th>中灰色偏</th>
+      <th style="text-align: right">中间调对比</th>
+      <th style="text-align: right">平均彩度</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>2 / 2 / 12</td>
+      <td>252 / 253 / 250</td>
+      <td>a* +2.4 / b* +0.8</td>
+      <td style="text-align: right">125%</td>
+      <td style="text-align: right">103%</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>2 / 2 / 6</td>
+      <td>253 / 253 / 251</td>
+      <td>a* -0.0 / b* -0.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">85%</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>7 / 2 / 3</td>
+      <td>252 / 252 / 250</td>
+      <td>a* -0.8 / b* -3.2</td>
+      <td style="text-align: right">114%</td>
+      <td style="text-align: right">88%</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>12 / 6 / 2</td>
+      <td>253 / 253 / 240</td>
+      <td>a* +2.4 / b* +4.8</td>
+      <td style="text-align: right">116%</td>
+      <td style="text-align: right">91%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>色块变化（ΔL* / 彩度 / 色相）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>肤色</th>
+      <th>蓝天</th>
+      <th>绿叶</th>
+      <th>红</th>
+      <th>黄</th>
+      <th>蓝</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>+7.0 / +12% / +8°</td>
+      <td>+3.1 / +16% / +5°</td>
+      <td>+1.9 / +28% / -9°</td>
+      <td>-5.1 / +0% / -0°</td>
+      <td>+4.7 / -6% / -2°</td>
+      <td>-3.6 / -8% / -1°</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>+8.2 / -13% / +7°</td>
+      <td>+4.6 / -5% / -6°</td>
+      <td>+2.9 / -9% / +2°</td>
+      <td>+0.9 / -10% / +1°</td>
+      <td>+4.0 / -16% / -3°</td>
+      <td>-0.3 / -26% / -10°</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>+6.2 / -22% / +8°</td>
+      <td>+4.4 / +14% / -6°</td>
+      <td>+2.5 / -5% / -4°</td>
+      <td>-2.5 / -14% / -4°</td>
+      <td>+3.3 / -13% / -4°</td>
+      <td>-0.7 / -20% / -13°</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>+5.3 / +9% / +1°</td>
+      <td>+5.5 / -38% / -6°</td>
+      <td>+3.6 / +24% / -12°</td>
+      <td>-6.2 / -3% / -0°</td>
+      <td>+3.1 / -11% / -6°</td>
+      <td>+0.3 / -34% / -6°</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>颗粒（中灰 σ 与通道相关性）</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>胶卷</th>
+      <th>σ（R / G / B）与相关系数</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>VLV100</td>
+      <td>0.8 / 0.7 / 1.0 码值；通道相关 rg 0.16、rb -0.083、gb 0.125</td>
+    </tr>
+    <tr>
+      <td>PRV100</td>
+      <td>0.8 / 0.6 / 0.8 码值；通道相关 rg 0.317、rb 0.075、gb 0.327</td>
+    </tr>
+    <tr>
+      <td>E100</td>
+      <td>0.8 / 0.7 / 1.1 码值；通道相关 rg 0.289、rb -0.077、gb 0.253</td>
+    </tr>
+    <tr>
+      <td>K64</td>
+      <td>0.7 / 0.7 / 0.9 码值；通道相关 rg 0.208、rb -0.022、gb 0.291</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="vlv100--fujifilm-velvia-100">VLV100 · Fujifilm Velvia 100</h3>
+
+<p><img src="/assets/img/melo-film-looks/fuji_velvia_100.jpg" alt="VLV100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：反转片里反差最高，略偏品红，红蓝压深、黄提亮。适合风光与日出日落。注意本 App 的版本彩度只比原图高约 3%，并不浓艳。</p>
+
+<h3 id="prv100--fujifilm-provia-100f">PRV100 · Fujifilm Provia 100F</h3>
+
+<p><img src="/assets/img/melo-film-looks/fuji_provia_100f.jpg" alt="PRV100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：最接近中性的一款，彩度偏低，中间调提亮，颗粒极细。适合想保留原色、只要一点胶片影调的场景。</p>
+
+<h3 id="e100--kodak-ektachrome-100">E100 · Kodak Ektachrome 100</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_ektachrome_100.jpg" alt="E100 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：偏冷、彩度偏低、颗粒极细。适合清冷通透的风景与建筑。</p>
+
+<h3 id="k64--kodak-kodachrome-64">K64 · Kodak Kodachrome 64</h3>
+
+<p><img src="/assets/img/melo-film-looks/kodak_kodachrome_64.jpg" alt="K64 前后对比与曲线" /></p>
+
+<p>适合的观感（本文归纳）：暖、黑场偏红、蓝色彩度大幅降低（蓝天变淡发灰），红色压深。适合复古旅行感。</p>
+
+<h1 id="总结">总结</h1>
+
+<p>回头看这条链路，几个取舍比具体参数更值得记：</p>
+
+<ul>
+  <li><strong>能逐像素表达的放进 LUT，不能的单独做。</strong> 颜色和影调进 LUT，取景和成片天然一致；光晕和颗粒依赖邻域或随机性，只能放在后面。</li>
+  <li><strong>物理模拟给出底子，风格需要另外定。</strong> 模拟会把灰校到中性，胶卷之间的差别要靠色偏、反差和 DIR 再拉开，个别款还需要二次调色。</li>
+  <li><strong>取景为实时性做了减法。</strong> 不做自动白平衡估计、不叠颗粒，代价是取景和成片有肉眼可见的可能差异。</li>
+</ul>
+
+<p>局限同样明显：LUT 拿到的是相机已经处理过的 sRGB 画面，并不是胶片实际面对的场景光；CP200 和 C800T 是代用档案的近似；本文的样张都是合成图，实拍效果需要另行评估。</p>
+
+<h1 id="署名与许可">署名与许可</h1>
+
+<p>LUT、颗粒数据以及本文中由它们生成的图表和样张：</p>
+
+<blockquote>
+  <p>Derived from spektrafilm by Andrea Volpato
+<a href="https://github.com/andreavolpato/spektrafilm">https://github.com/andreavolpato/spektrafilm</a>
+Licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+Modified by Desgard Duan.</p>
+</blockquote>
+
+<p>修改内容：按上文所述的参数烘焙为 sRGB 输入输出的 33³ 查找表（放大机滤色片偏移、密度曲线 gamma、DIR 成色剂用量），重映射黑白场并降低灰轴反差，反转片在表上添加色偏，UM400 与 5207 做二次调色，颗粒参数由模拟结果测得。文中胶卷名称是各厂商的商标，仅用于说明模拟对象。</p>
+
+<h1 id="参考链接">参考链接</h1>
+
+<ul>
+  <li><a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a></li>
+  <li><a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons 署名-相同方式共享 4.0</a></li>
+</ul>
+
+<style>
+.article__content table { display: block; overflow-x: auto; }
+.article__content .MJXc-display, .article__content .MathJax_Display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+</style>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="iOS" /><category term="图像处理" /><summary type="html"><![CDATA[摘要：以 Melo iOS 版为例，梳理一张照片从取景到成片的处理链路：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。 给照片套一个“胶片滤镜”，看起来就是查一张 LUT 的事。但真正拆开看，要回答的问题并不少：颜色从哪里来？为什么同一套模拟跑出来的胶卷会长得很像？红色光晕和颗粒为什么不能写进 LUT？取景时看到的和拍出来的，又是不是同一张图？ 这篇文章以 Melo iOS 版为例，把这条链路从头到尾走一遍。Melo 目前有 23 个可选项：22 款胶片模拟 + 1 个不套任何胶片的 Toari 原色。 先说明两点，避免误读： 文中的样张是脚本画出来的合成场景与色卡，不是实拍照片。它只能说明颜色和影调的变化方向，不能代表实拍观感。照片类配图由 App 自己的成像代码渲染，曲线直接读取出厂的 LUT 和颗粒数据。 后文每款胶卷的“适合的观感”是根据实测数据做的归纳，代码里并没有这类说明。 处理流程 取景预览和成片走的是同一个颜色函数和同一张 LUT，成片只是在后面多接了几步。 颜色阶段的顺序是固定的：自动白平衡 → 色温 / 曝光 / 对比 / 饱和（一个颜色矩阵） → 胶片 LUT → 胶卷固有光晕。成片阶段再依次叠手动光晕与柔光、锐化、日期戳、颗粒、相纸白边。 后几步的顺序是按实物关系排的：日期戳是曝在胶片上的，所以压在颗粒下面；白边是相纸，所以在所有东西外面。 全程都在 gamma 编码的 sRGB 上运算，LUT 也按 sRGB 输入、sRGB 输出烘焙。这样做链路简单，取景和成片容易对齐；代价是软件曝光这类操作只是近似（增益 1 + 0.22·EV，偏移 0.05·EV），并不等价于在线性光下改曝光。拍摄页调的 EV 走的是相机硬件曝光，拍后预览和 RAW 调色里的 EV 才是这个软件矩阵。 取景和成片并不完全一样 取景不做自动白平衡估计（相机自身的白平衡仍在工作），也不显示颗粒、日期戳和白边。所以开着自动白平衡时，成片可能比取景更接近中性。 自动白平衡用的是受限的灰世界估计： 先把画面缩到长边 96 像素； 只让不过暗、不过曝且饱和度低（≤ 0.28）的像素参与，天空、植物和鲜艳物体被排除在外，避免整张图被洗成灰色； 修正量只应用 80%，暖光应该保留一点暖意； 单通道增益限制在 0.78–1.30，中性像素太少时干脆不处理。 手动色温以 5500 K 为不变点，范围 2500–9500 K，按黑体色近似算通道增益并保持亮度；开着自动白平衡时手动色温不生效。 RAW 开启 RAW 后，相机同时给出 DNG 底片，成片直接用 CIRAWFilter 的默认参数从 DNG 显影，不进拍后预览页（前置摄像头不支持 RAW）。当次成片和之后的 RAW 调色从同一个起点出发，所以相同的参数能得到相同的照片。 胶片 LUT 是怎么烘焙出来的 胶片颜色不是手调的滤镜，而是用 spektrafilm 0.3.4 模拟“底片 → 放大机 → 相纸”的结果，再采样成 33×33×33、每通道 16 位的查找表。 单张表是 33³ × 3 通道 × 2 字节，约 211 KB，运行时交给 Core Image 的 CIColorCube 做插值。同一张表同时驱动实时取景和成片，颜色一致性是这样保证的。 为什么不能直接用模拟结果 spektrafilm 会把每一对底片和相纸都校到中性灰。这对模拟本身是合理的，但会抹掉大部分胶卷之间的差别。所以烘焙每一款时，另外单独给了四个量： 参数 含义 目标 a* 中灰在 Lab 里的绿(-) / 品红(+)，按强度 100% 的 LUT 计 目标 b* 中灰的蓝(-) / 黄(+) 反差 底片密度曲线 gamma，1 为原样 DIR DIR 成色剂用量，控制饱和度，1 为原样 反差和 DIR 是模拟里本来就有的物理参数，直接改就行。色偏要分两种情况。 负片：反解放大机滤色片 负片要经过打印，色偏自然应该在打印环节产生：调放大机的品红、黄两个滤色片。问题是我们知道想要的结果 (a, b)，不知道滤色片该偏多少，只能反解。 做法是一个二维的求根：先用 9×9×9 的小 LUT 探测中灰（边长取奇数，正中间那个格点刚好是中灰），用两次扰动估出初始雅可比矩阵，再用 Broyden 法迭代，直到 a、b 与目标相差都小于 0.5。用 Broyden 而不是固定雅可比，是因为偏得远的胶卷响应很不均匀。解出的滤色片偏移量只打印在终端，仓库里没有记录。 反转片：直接在表上加色偏 反转片没有打印环节，胶片直接扫描，也就没有滤色片可调。这里是在烘焙后的表上，于 Lab 空间给中间调加色偏，权重是 \[w = \sin\left(\pi \cdot \frac{L^*}{100}\right)\] 中灰处最大，向黑白两端衰减到 0，纯黑和纯白不会被染色。 黑白场与灰轴 模拟输出的黑白场是偏灰的，所以要做一步收尾： 把黑场、白场线性重映射到 0.02 / 0.98； 灰轴上的 S 曲线只保留 55%，让影调软下来，同时尽量不动色偏和饱和度。 经过这一步，LUT 的黑场大约落在 0.011、白场大约落在 0.989，各通道因色偏而不同（多数胶卷蓝通道的黑场更高）。 两个近似模拟 spektrafilm 没有 ColorPlus 200 和 CineStill 800T 的档案，所以这两款是近似：CP200 用 Gold 200 的底片换一张相纸，C800T 用 Vision3 500T 印在照片相纸上。 两个二次调色 UM400 和 5207 在烘焙结果之上，又在 CIE Lab 里处理了一遍。 UM400： 项目 数值 明度曲线控制点（输入 → 目标亮度） 0→0.03、0.078→0.124、0.159→0.245、0.393→0.470、0.604→0.598、0.752→0.715、0.897→0.832、0.944→0.903、1.0→0.975 曲线应用比例 0.8 整体彩度 × 0.97 暗部彩度 L* = 0 处再 × 0.80，到 L* = 45 渐退 暗部冷暖 b* -1.2（略偏冷），同样到 L* = 45 渐退 5207： 项目 数值 明度曲线 L*（输入→输出） 0→2.5、10→13、25→28、50→52、75→74.5、90→87.8、100→97 整体彩度 × 0.86 色偏（中间调） a* +0.8、b* -2.5（偏冷），向黑白两端衰减，天空处减弱 80% 肤色（色相 50° ± 35°） 彩度 +10%，L* +2.0 绿色（135° ± 55°） 彩度 -8%，色相 -7°（转向橄榄） 天空（275° ± 55°） 彩度 +12%，色相不偏移 高光彩度 L* 72 → 96 逐步降低，最多 -35%（让白色呈柔和奶白） 强度为什么只混 80% 滑杆上的“强度 100%”，实际是把 LUT 与原色按 0.8 混合： \[out = in + (LUT(in) - in) \times strength \times 0.8\] 原因很直接：满强度的对比太硬了。 所有胶卷共用这一个系数和同一套默认值，没有按胶卷区分：默认胶卷 Toari、强度 100%、颗粒 70%、自动白平衡开，曝光 / 对比 / 饱和 / 光晕 / 柔光 / 锐化均为 0。 混合是在 CPU 上直接对表做的，得到的浮点 cube 按 1% 一档缓存，最多留 12 份。 下文所有“实测”数字和颜色配图，都按默认强度（LUT 混合 80%）、不加颗粒计算。 光晕：LUT 做不了的事 LUT 是逐像素映射，一个像素的输出只由它自己决定，做不出向周围扩散的光。所以光晕必须是单独的空间处理。模糊半径都按照片短边的比例给，取景、预览和全尺寸导出看到的光晕大小才会一致。 C800T 的固有光晕 CineStill 800T 是去掉了防光晕层的电影卷，强光在片基上反射回来，让周围的红色层再次曝光。23 个选项里只有它带这个效果。 几个细节值得说一下： 高光要从套 LUT 之前的画面里找。胶片 LUT 会压缩高光，套完再找就不准了。 取 RGB 三通道最大值而不是亮度，这样彩色灯和霓虹招牌也能发光。 0.80 起泛、0.99 全泛，再平方：灯和过曝的窗户会发光，白纸和白墙几乎不会。 先膨胀再腐蚀，把高光里的细小暗部填掉，白色标签上的字才不会被红光糊住。 从模糊结果里减掉高光本体，只保留溢出去的光，否则光源自己会变成粉色。 两层模糊分别是贴边的橙红色细环（短边 0.6%）和更宽、更淡的红色泛光（短边 2.2%）。 强度跟随胶片强度（默认 1.0，这里不乘 0.8），取景里也能看到。 手动光晕和柔光 RAW 调色里另有两个滑杆，任何胶卷和 Toari 都可用，默认 0： 效果 取光阈值（亮度） 模糊半径 颜色与叠加 柔光 &gt; 0.6，再乘原色 短边 2.5% 保持光源本色，滤色叠加 光晕 &gt; 0.75 短边 1.2% R × 2.2、G × 0.70、B × 0.18（均再乘滑杆值），滤色叠加 它们和 C800T 的固有光晕是两套独立实现，也要简单一些：按亮度取光、不扣除高光本体。这里有一个明显的局限，大面积白色区域上的深色细节会被染色或冲淡。 颗粒：测出来，而不是随手加噪声 做法是对每款胶卷档案，用 spektrafilm 模拟一组纯灰色块（像素尺寸按 35 mm 画幅扫成 4000 px 宽来设定），在 13 个灰度级上测出两样东西： 各通道噪声的标准差随明暗怎么变，插值成 17 个点的曲线； 中间调里三个通道噪声之间的相关系数。 App 里按像素当前值查表得到噪声幅度，再叠到画面上。 让三个通道“像胶片” 如果三个通道各加各的独立噪声，看起来是数码噪点；一起起伏，才像胶片的质感。处理上分两部分：按该胶卷的通道相关性，用相关矩阵的 Cholesky 分解把独立噪声变换成相关噪声；再让 G、B 通道按 0.7 的比例共享 R 通道的亮度噪声。 环节 数值 强度 实测 σ × 滑杆 × 0.3 小图补偿 × min(4000 / 长边, 1.5)，像素越少颗粒越明显 噪声纹理 1024×1024 高斯白噪声，做一次 3 点模糊（邻点权重 0.34） 随机种子 每张照片一个，随调色参数保存 胶片颗粒接近像素大小，所以白噪声只做很轻的模糊（相邻像素相关约 0.4）。种子随参数一起保存，同一张照片重新显影，颗粒纹理不会变。 纯灰块实际渲染结果，最近邻放大 5 倍（默认 70%，4000 px 宽）： 整体规律：四款反转片的颗粒远细于负片，FJ400、FJC200 和 PT800+2 最粗。 烘焙结果总览 同一张合成场景和同一张色卡，过一遍全部 23 项。原图如下： 合成场景 合成夜景 中灰色偏在 a* / b* 平面上的分布，可以一眼看出各款的冷暖走向： 反差、彩度和黑白场。其中“中间调对比”是输入灰度 0.35 到 0.65 之间的 L* 差相对原图的比值，“平均彩度”是色卡彩色色块的 Lab 彩度总和相对原图的比值： 各通道灰阶曲线。高于 0 表示该通道被提亮，三条线分开的地方就是色偏所在的影调： 烘焙参数 胶卷 底层数据 输出 a* b* 反差 DIR 近似 二次调色 UM400 Kodak UltraMax 400 Kodak Portra Endura 1.5 7 1.08 1.2 — 有 CP200 Kodak Gold 200 Kodak Supra Endura 3 5 0.95 1.1 是 — G200 Kodak Gold 200 Kodak Portra Endura 1 12 1.04 1.15 — — EKT100 Kodak Ektar 100 Kodak Portra Endura 3 3 1.08 1.25 — — FJ400 Fujifilm Superia X-TRA 400 Fujifilm Crystal Archive Type II -4 1 1 1.15 — — FJC200 Fujifilm C200 Fujifilm Crystal Archive Type II -7 -3 0.92 1 — — PRO400H Fujifilm Pro 400H Fujifilm Crystal Archive Type II -5 -1 0.85 0.85 — — PT400 Kodak Portra 400 Kodak Portra Endura 1.5 3 0.92 0.9 — — PT160 Kodak Portra 160 Kodak Portra Endura 1 -1 0.84 0.75 — — PT800 Kodak Portra 800 Kodak Portra Endura 3 7 0.96 1 — — PT800+1 Kodak Portra 800（增感 +1 档案） Kodak Portra Endura 3 8 1.1 1.05 — — PT800+2 Kodak Portra 800（增感 +2 档案） Kodak Portra Endura 2 4 1.02 0.75 — — C800T Kodak Vision3 500T Kodak Portra Endura -2 -11 1.05 1.1 是 — 5207 Kodak Vision3 250D Kodak 2383 0 4 1 0.95 — 有 5219 Kodak Vision3 500T Kodak 2383 -3 -7 0.94 0.85 — — 5203 Kodak Vision3 50D Kodak 2383 0 1 1.02 1.1 — — 5213 Kodak Vision3 200T Kodak 2383 -1 -4 0.98 0.95 — — V200D Kodak Verita 200D Kodak 2383 2 3 1.05 1.1 — — VLV100 Fujifilm Velvia 100 扫描 3 1 1.02 1.1 — — PRV100 Fujifilm Provia 100F 扫描 0 -1 0.95 1 — — E100 Kodak Ektachrome 100 扫描 -1 -4 1 1 — — K64 Kodak Kodachrome 64 扫描 3 6 1.04 1 — — 逐款观察 每张配图包含：左右对半的原图与胶片对比（场景、色卡与灰阶）、各通道灰阶曲线、色相偏移和饱和度随输入色相的变化（用 HSV 饱和度 0.55、明度 0.70 的色环采样）。 色块表中的数值是相对原图的变化，依次为 ΔL*（明度）/ 彩度 / 色相角度。彩度变化包含整体色偏的贡献，所以暖调胶卷的肤色彩度会涨很多。 Toari 原色 Toari 不加载 LUT，强度滑杆对它没有作用。裁切、白平衡、色温等调整以及日期戳、白边仍然生效，颗粒也照样会加（默认档案的数值与 Portra 400 完全相同）。想要完全不处理的画面，需要把颗粒调到 0、关掉自动白平衡。 负片 · 日常彩色卷 日常负片之间的差别主要在色偏方向和中间调反差：Kodak 几款偏暖，Fujifilm 几款偏青绿。 实测（默认强度） 胶卷 黑场 RGB 白场 RGB 中灰色偏 中间调对比 平均彩度 UM400 8 / 9 / 18 247 / 247 / 236 a* +1.3 / b* +5.8 100% 110% CP200 2 / 2 / 14 253 / 253 / 238 a* +2.5 / b* +4.1 123% 106% G200 2 / 2 / 14 252 / 252 / 237 a* +0.9 / b* +10.0 125% 110% EKT100 2 / 2 / 14 253 / 249 / 250 a* +2.5 / b* +2.5 126% 120% FJ400 3 / 14 / 23 253 / 253 / 245 a* -3.1 / b* +0.8 137% 120% FJC200 3 / 11 / 19 247 / 253 / 250 a* -5.6 / b* -2.4 128% 107% PRO400H 3 / 10 / 16 248 / 253 / 250 a* -4.4 / b* -0.9 116% 93% 色块变化（ΔL* / 彩度 / 色相） 胶卷 肤色 蓝天 绿叶 红 黄 蓝 UM400 +0.8 / +83% / +4° +4.3 / +30% / -3° +2.5 / +20% / -12° +4.4 / +10% / +10° -4.8 / -8% / -13° +5.6 / -3% / -4° CP200 +6.7 / +69% / -2° +7.4 / -2% / -5° +0.2 / +29% / -16° -0.5 / +13% / +10° -2.3 / -6% / -13° +3.3 / -17% / -10° G200 +3.4 / +98% / +6° +5.1 / +4% / -12° -2.0 / +30% / -14° -0.3 / +17% / +11° -3.7 / -6% / -15° +2.3 / -10% / -8° EKT100 -2.9 / +109% / +0° +1.2 / +67% / -2° -4.3 / +26% / -10° -0.9 / +17% / +10° -5.3 / -7% / -18° +2.5 / +7% / -5° FJ400 +5.0 / +82% / +12° +1.6 / +54% / -2° +3.9 / +56% / -1° -0.8 / +10% / +7° +4.4 / -4% / -2° -4.2 / +15% / +3° FJC200 +8.2 / +7% / +11° +6.3 / +28% / -14° +3.8 / +44% / +3° -1.5 / +5% / +6° +3.3 / -5% / -4° -1.8 / -6% / -4° PRO400H +7.4 / -19% / +12° +7.9 / +1% / -16° +4.8 / +20% / -0° -1.0 / -4% / +4° +3.4 / -10% / -4° +1.3 / -23% / -12° 颗粒（中灰 σ 与通道相关性） 胶卷 σ（R / G / B）与相关系数 UM400 1.7 / 1.2 / 2.0 码值；通道相关 rg 0.188、rb -0.057、gb 0.379 CP200 1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387；数据取自 Kodak Gold 200 G200 1.7 / 1.1 / 1.8 码值；通道相关 rg 0.18、rb -0.05、gb 0.387 EKT100 1.7 / 1.2 / 2.0 码值；通道相关 rg 0.191、rb -0.052、gb 0.371 FJ400 2.5 / 2.1 / 3.1 码值；通道相关 rg 0.128、rb -0.04、gb 0.331 FJC200 2.0 / 1.8 / 3.0 码值；通道相关 rg 0.109、rb -0.06、gb 0.319 PRO400H 1.8 / 1.3 / 2.0 码值；通道相关 rg 0.127、rb -0.037、gb 0.313 UM400 · Kodak UltraMax 400 适合的观感（本文归纳）：中间调对比与原图持平（全部胶卷里最平），黑场偏高、白场偏低，暖而偏黄。适合反差大的日常街拍、室内暖光，想要柔和不死黑时。 CP200 · Kodak ColorPlus 200 适合的观感（本文归纳）：暖、略偏品红，中间调对比比 G200 略低一点，黄味约为 G200 的四成。适合人像与生活记录里想要温和暖调的场合。 G200 · Kodak Gold 200 适合的观感（本文归纳）：全部胶卷里中灰最黄，暗部偏蓝黄分离明显，对比偏高。适合晴天、黄昏和想强调金黄色的画面；白色物体会明显发黄。 EKT100 · Kodak Ektar 100 适合的观感（本文归纳）：彩度与 FJ400 并列最高（色卡平均约 120%），反差也高，中间调压暗。适合风光、建筑、色块鲜明的题材；人像肤色彩度会加倍左右，偏红橙。 FJ400 · Fujifilm Superia X-TRA 400 适合的观感（本文归纳）：偏青绿、彩度高、反差高，黑场的蓝绿抬起明显，颗粒偏粗。适合阴天街景、植物、想要“富士绿”的画面。 FJC200 · Fujifilm C200 适合的观感（本文归纳）：负片里偏绿偏青最强的一款，中间调明显提亮。适合树荫、水边、清爽的夏日画面；肤色会被提亮并转向黄。 PRO400H · Fujifilm Pro 400H 适合的观感（本文归纳）：偏青绿、中间调最亮之一、彩度低于原图，对比温和。适合高调人像、白色背景和清淡的日系画面。 负片 · Portra 人像卷 Portra 系列整体反差和彩度更克制。增感两档是 spektrafilm 里单独的档案（push1 / push2），增感效果来自档案本身。 实测（默认强度） 胶卷 黑场 RGB 白场 RGB 中灰色偏 中间调对比 平均彩度 PT400 2 / 2 / 12 253 / 253 / 249 a* +1.3 / b* +2.5 119% 99% PT160 2 / 2 / 10 247 / 253 / 253 a* +0.9 / b* -0.9 115% 88% PT800 2 / 2 / 12 253 / 253 / 244 a* +2.6 / b* +6.0 119% 104% PT800+1 2 / 2 / 19 252 / 251 / 242 a* +2.4 / b* +6.2 135% 116% PT800+2 2 / 2 / 18 253 / 251 / 249 a* +1.8 / b* +3.0 139% 106% 色块变化（ΔL* / 彩度 / 色相） 胶卷 肤色 蓝天 绿叶 红 黄 蓝 PT400 +5.5 / +23% / +1° +7.6 / +5% / -6° +0.7 / +12% / -21° -1.0 / +3% / +5° -1.7 / -7% / -12° +4.7 / -20% / -13° PT160 +5.9 / -11% / -1° +9.1 / +2% / -6° +1.8 / -8% / -19° +0.6 / -6% / +3° -1.2 / -12% / -12° +8.2 / -26% / -17° PT800 +5.4 / +51% / +3° +6.4 / -0% / -4° +0.8 / +19% / -20° -0.4 / +10% / +8° -1.8 / -6% / -12° +2.5 / -12% / -8° PT800+1 -0.5 / +110% / +5° -0.3 / +44% / -4° -3.9 / +24% / -6° -0.9 / +11% / +9° -2.2 / -8% / -12° -1.2 / +12% / -1° PT800+2 +4.6 / +59% / +3° +3.1 / +27% / -7° -3.8 / +13% / -9° -2.3 / +4% / +8° -2.7 / -8% / -14° -1.9 / -6% / -4° 颗粒（中灰 σ 与通道相关性） 胶卷 σ（R / G / B）与相关系数 PT400 1.8 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.049、gb 0.367 PT160 1.5 / 1.1 / 2.0 码值；通道相关 rg 0.155、rb -0.064、gb 0.355 PT800 1.7 / 1.2 / 2.0 码值；通道相关 rg 0.193、rb -0.053、gb 0.369 PT800+1 2.2 / 1.4 / 2.4 码值；通道相关 rg 0.202、rb -0.046、gb 0.365 PT800+2 2.6 / 1.6 / 2.9 码值；通道相关 rg 0.205、rb -0.053、gb 0.386 PT400 · Kodak Portra 400 适合的观感（本文归纳）：轻微暖调、彩度接近原图、中间调提亮，蓝色被压淡。通用性最好，适合人像与旅行记录。 PT160 · Kodak Portra 160 适合的观感（本文归纳）：接近中性略冷、彩度低（约 88%）、暗部几乎不压深。适合影棚感、柔光人像和浅色场景。 PT800 · Kodak Portra 800 适合的观感（本文归纳）：比 PT400 明显更暖更黄，彩度略高。适合室内暖光和傍晚。 PT800+1 · Portra 800 增感一档 适合的观感（本文归纳）：暗部明显压深、反差和彩度上升，中间调变暗。适合想要更“硬”的夜间暖光画面。 PT800+2 · Portra 800 增感两档 适合的观感（本文归纳）：全部胶卷里中间调对比最高，但因烘焙时把 DIR 成色剂压到 0.75，彩度和暖度反而低于 +1。颗粒也明显变粗。适合强反差、颗粒感题材。 Portra 系列横向对比 电影卷 除 C800T 外，这几款都印在 Kodak 2383（电影放映正片）上，而不是照片相纸。 实测（默认强度） 胶卷 黑场 RGB 白场 RGB 中灰色偏 中间调对比 平均彩度 C800T 2 / 2 / 14 236 / 252 / 252 a* -1.6 / b* -9.8 121% 102% 5207 10 / 12 / 11 246 / 245 / 236 a* +0.6 / b* +1.0 107% 84% 5219 2 / 4 / 4 252 / 253 / 248 a* -2.6 / b* -6.1 113% 86% 5203 2 / 8 / 2 252 / 252 / 237 a* +0.0 / b* +0.8 116% 100% 5213 2 / 5 / 3 253 / 253 / 243 a* -0.9 / b* -3.4 113% 95% V200D 2 / 10 / 4 252 / 252 / 237 a* +1.8 / b* +2.5 115% 101% 色块变化（ΔL* / 彩度 / 色相） 胶卷 肤色 蓝天 绿叶 红 黄 蓝 C800T +0.9 / -29% / +3° +2.3 / +56% / +0° -2.9 / +3% / -4° -6.3 / -9% / +5° -3.7 / -10% / -7° +0.1 / +6% / -3° 5207 +7.0 / +11% / +3° +6.4 / -8% / -11° +2.9 / -7% / -15° +0.8 / -12% / +5° -2.1 / -23% / -10° +2.9 / -30% / -12° 5219 +4.6 / -38% / +2° +6.3 / +13% / -8° +1.1 / -4% / +2° -3.8 / -20% / +2° -2.3 / -14% / -6° +3.0 / -24% / -12° 5203 +4.7 / +27% / +5° +3.9 / +16% / -5° +0.5 / +22% / -9° -3.7 / -4% / +7° -1.4 / -6% / -11° -0.7 / -22% / -9° 5213 +4.5 / -16% / +3° +5.1 / +15% / -3° +1.2 / +15% / -9° -4.3 / -13% / +4° -1.5 / -7% / -9° +0.9 / -18% / -8° V200D +4.0 / +41% / +4° +4.1 / +10% / -5° -0.8 / +28% / -16° -5.1 / -3% / +7° -3.6 / -6% / -14° +0.0 / -28% / -12° 颗粒（中灰 σ 与通道相关性） 胶卷 σ（R / G / B）与相关系数 C800T 2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373；数据取自 Vision3 500T，与 5219 相同 5207 2.0 / 1.4 / 2.1 码值；通道相关 rg 0.276、rb -0.014、gb 0.312 5219 2.0 / 1.3 / 2.2 码值；通道相关 rg 0.307、rb -0.024、gb 0.373 5203 1.7 / 1.1 / 1.7 码值；通道相关 rg 0.284、rb 0.021、gb 0.3 5213 1.8 / 1.2 / 1.8 码值；通道相关 rg 0.287、rb -0.002、gb 0.309 V200D 1.8 / 1.1 / 1.8 码值；通道相关 rg 0.231、rb 0.015、gb 0.275 C800T · CineStill 800T 适合的观感（本文归纳）：全部胶卷里最冷最蓝，高光带红色光晕。适合夜景、霓虹、钨丝灯；日光下整体发蓝。 5207 · Kodak Vision3 250D 适合的观感（本文归纳）：黑场抬起、高光收得最多、彩度低（约 84%），整体柔而灰，绿色转向橄榄。适合想要低饱和电影感的日间场景。 5219 · Kodak Vision3 500T 适合的观感（本文归纳）：偏青蓝、彩度低，肤色彩度降得最多（人像会偏苍白）。适合夜景和冷调叙事画面。 5203 · Kodak Vision3 50D 适合的观感（本文归纳）：中灰几乎中性，暗部偏绿、高光偏黄，彩度与原图持平。适合日光下的通用电影感。 5213 · Kodak Vision3 200T 适合的观感（本文归纳）：轻度冷调，强度约为 5219 的一半多。适合阴天、室内与傍晚的冷调画面。 V200D · Kodak Verita 200D 适合的观感（本文归纳）：轻度暖、略偏品红，暗部偏绿，红色压深。适合日光人像与带暖意的电影感。 反转片（幻灯片） 反转片没有打印环节，直接扫描，色偏是在表上加的。 实测（默认强度） 胶卷 黑场 RGB 白场 RGB 中灰色偏 中间调对比 平均彩度 VLV100 2 / 2 / 12 252 / 253 / 250 a* +2.4 / b* +0.8 125% 103% PRV100 2 / 2 / 6 253 / 253 / 251 a* -0.0 / b* -0.8 116% 85% E100 7 / 2 / 3 252 / 252 / 250 a* -0.8 / b* -3.2 114% 88% K64 12 / 6 / 2 253 / 253 / 240 a* +2.4 / b* +4.8 116% 91% 色块变化（ΔL* / 彩度 / 色相） 胶卷 肤色 蓝天 绿叶 红 黄 蓝 VLV100 +7.0 / +12% / +8° +3.1 / +16% / +5° +1.9 / +28% / -9° -5.1 / +0% / -0° +4.7 / -6% / -2° -3.6 / -8% / -1° PRV100 +8.2 / -13% / +7° +4.6 / -5% / -6° +2.9 / -9% / +2° +0.9 / -10% / +1° +4.0 / -16% / -3° -0.3 / -26% / -10° E100 +6.2 / -22% / +8° +4.4 / +14% / -6° +2.5 / -5% / -4° -2.5 / -14% / -4° +3.3 / -13% / -4° -0.7 / -20% / -13° K64 +5.3 / +9% / +1° +5.5 / -38% / -6° +3.6 / +24% / -12° -6.2 / -3% / -0° +3.1 / -11% / -6° +0.3 / -34% / -6° 颗粒（中灰 σ 与通道相关性） 胶卷 σ（R / G / B）与相关系数 VLV100 0.8 / 0.7 / 1.0 码值；通道相关 rg 0.16、rb -0.083、gb 0.125 PRV100 0.8 / 0.6 / 0.8 码值；通道相关 rg 0.317、rb 0.075、gb 0.327 E100 0.8 / 0.7 / 1.1 码值；通道相关 rg 0.289、rb -0.077、gb 0.253 K64 0.7 / 0.7 / 0.9 码值；通道相关 rg 0.208、rb -0.022、gb 0.291 VLV100 · Fujifilm Velvia 100 适合的观感（本文归纳）：反转片里反差最高，略偏品红，红蓝压深、黄提亮。适合风光与日出日落。注意本 App 的版本彩度只比原图高约 3%，并不浓艳。 PRV100 · Fujifilm Provia 100F 适合的观感（本文归纳）：最接近中性的一款，彩度偏低，中间调提亮，颗粒极细。适合想保留原色、只要一点胶片影调的场景。 E100 · Kodak Ektachrome 100 适合的观感（本文归纳）：偏冷、彩度偏低、颗粒极细。适合清冷通透的风景与建筑。 K64 · Kodak Kodachrome 64 适合的观感（本文归纳）：暖、黑场偏红、蓝色彩度大幅降低（蓝天变淡发灰），红色压深。适合复古旅行感。 总结 回头看这条链路，几个取舍比具体参数更值得记： 能逐像素表达的放进 LUT，不能的单独做。 颜色和影调进 LUT，取景和成片天然一致；光晕和颗粒依赖邻域或随机性，只能放在后面。 物理模拟给出底子，风格需要另外定。 模拟会把灰校到中性，胶卷之间的差别要靠色偏、反差和 DIR 再拉开，个别款还需要二次调色。 取景为实时性做了减法。 不做自动白平衡估计、不叠颗粒，代价是取景和成片有肉眼可见的可能差异。 局限同样明显：LUT 拿到的是相机已经处理过的 sRGB 画面，并不是胶片实际面对的场景光；CP200 和 C800T 是代用档案的近似；本文的样张都是合成图，实拍效果需要另行评估。 署名与许可 LUT、颗粒数据以及本文中由它们生成的图表和样张： Derived from spektrafilm by Andrea Volpato https://github.com/andreavolpato/spektrafilm Licensed CC BY-SA 4.0 Modified by Desgard Duan. 修改内容：按上文所述的参数烘焙为 sRGB 输入输出的 33³ 查找表（放大机滤色片偏移、密度曲线 gamma、DIR 成色剂用量），重映射黑白场并降低灰轴反差，反转片在表上添加色偏，UM400 与 5207 做二次调色，颗粒参数由模拟结果测得。文中胶卷名称是各厂商的商标，仅用于说明模拟对象。 参考链接 spektrafilm Creative Commons 署名-相同方式共享 4.0]]></summary></entry><entry><title type="html">WWDC23 - What’s new in Swift</title><link href="https://www.desgard.com/2023/06/21/what's_new_in_swfit_2023.html" rel="alternate" type="text/html" title="WWDC23 - What’s new in Swift" /><published>2023-06-21T00:00:00-08:00</published><updated>2023-06-21T00:00:00-08:00</updated><id>https://www.desgard.com/2023/06/21/what&apos;s_new_in_swfit_2023</id><content type="html" xml:base="https://www.desgard.com/2023/06/21/what&apos;s_new_in_swfit_2023.html"><![CDATA[<blockquote>
   <p>摘要：这个 Session 涉及了 Swift 的新语法特性和 Swift Macro 的话题，这些功能对于编写更加灵活和健壮的 API 以及高质量代码起到了很大的帮助。此外，也深入探讨了在受限环境下使用 Swift 的优势，并讨论了 Swift 在适配多种平台设备和语言方面的灵活性。</p>
 </blockquote>
 
@@ -595,7 +2071,7 @@
 <p>这是一个 Swift 定义的 <code class="language-plaintext highlighter-rouge">struct</code> ，下面我们在 C++ 文件中来使用它：</p>
 
 <div class="language-cpp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// C++ client</span>
-<span class="cp">#include</span> <span class="cpf">&lt;Geometry-Swift.h&gt;</span><span class="cp">
+<span class="cp">#include &lt;Geometry-Swift.h&gt;
 </span>
 <span class="kt">void</span> <span class="nf">test</span><span class="p">()</span> <span class="p">{</span>
     <span class="n">Point</span> <span class="n">origin</span> <span class="o">=</span> <span class="n">Point</span><span class="p">()</span>
@@ -654,7 +2130,7 @@
 <div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// Custom actor executors</span>
 
 <span class="c1">// 定义一个名为MyConnection的actor类，用于管理数据库连接</span>
-<span class="kd">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
+<span class="n">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
     <span class="kd">private</span> <span class="k">var</span> <span class="nv">database</span><span class="p">:</span> <span class="kt">UnsafeMutablePointer</span><span class="o">&lt;</span><span class="n">sqlite3</span><span class="o">&gt;</span>
   
     <span class="c1">// 初始化方法，接收一个文件名作为参数，并抛出异常</span>
@@ -668,19 +2144,19 @@
 <span class="p">}</span>
 
 <span class="c1">// 在外部调用时使用"await"来暂停当前任务，等待pruneOldEntries方法完成</span>
-<span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
+<span class="n">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
 </code></pre></div></div>
 
 <p>这是一个管理数据库连接的 Actor 例子。Swift 确保代码对 Actor 互斥访问，所以不会出现对数据库的并发访问。但是如果你需要对同步访问进行控制要如何做呢？例如，当你连接数据库的时候，你想在某个队列上执行，而不是一个未知的、未与其他线程共享的队列。在 Swift 5.9 中，可以自定义 actor 执行器，可以这样实现：</p>
 
-<div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
+<div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
   <span class="kd">private</span> <span class="k">var</span> <span class="nv">database</span><span class="p">:</span> <span class="kt">UnsafeMutablePointer</span><span class="o">&lt;</span><span class="n">sqlite3</span><span class="o">&gt;</span>
 
   <span class="c1">// 执行方法的队列</span>
   <span class="kd">private</span> <span class="k">let</span> <span class="nv">queue</span><span class="p">:</span> <span class="kt">DispatchSerialQueue</span>
 
   <span class="c1">// 这里自定义 actor 的执行器，nonisolated 定义为它是一个非孤立方法，即不需要在外部使用 await 关键字</span>
-  <span class="kd">nonisolated</span> <span class="k">var</span> <span class="nv">unownedExecutor</span><span class="p">:</span> <span class="kt">UnownedSerialExecutor</span> <span class="p">{</span> <span class="n">queue</span><span class="o">.</span><span class="nf">asUnownedSerialExecutor</span><span class="p">()</span> <span class="p">}</span>
+  <span class="n">nonisolated</span> <span class="k">var</span> <span class="nv">unownedExecutor</span><span class="p">:</span> <span class="kt">UnownedSerialExecutor</span> <span class="p">{</span> <span class="n">queue</span><span class="o">.</span><span class="nf">asUnownedSerialExecutor</span><span class="p">()</span> <span class="p">}</span>
 
   <span class="nf">init</span><span class="p">(</span><span class="nv">filename</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span> <span class="nv">queue</span><span class="p">:</span> <span class="kt">DispatchSerialQueue</span><span class="p">)</span> <span class="k">throws</span> <span class="p">{</span> <span class="err">…</span> <span class="p">}</span>
   
@@ -688,7 +2164,7 @@
   <span class="kd">func</span> <span class="n">fetchEntry</span><span class="o">&lt;</span><span class="kt">Entry</span><span class="o">&gt;</span><span class="p">(</span><span class="nv">named</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span> <span class="nv">type</span><span class="p">:</span> <span class="kt">Entry</span><span class="o">.</span><span class="k">Type</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">Entry</span><span class="p">?</span> <span class="p">{</span> <span class="err">…</span> <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
+<span class="n">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
 </code></pre></div></div>
 
 <p>上述代码中，我们为 actor 添加了一个串行调度队列，并且提供了一个 <code class="language-plaintext highlighter-rouge">unownedExecutor</code> 的实现，用于生成与该队列关联的执行器。通过这个改变，所有 actor 实例的同步方法将通过这个队列来执行。</p>
@@ -774,7 +2250,7 @@
 <span class="c1">// 异步函数，用于获取版本号</span>
 <span class="kd">func</span> <span class="nf">getVersion</span><span class="p">(</span>
     <span class="nv">myself</span><span class="p">:</span> <span class="kt">MasterData</span><span class="p">,</span> <span class="nv">req</span><span class="p">:</span> <span class="kt">GetCommitVersionRequest</span>
-<span class="p">)</span> <span class="k">async</span> <span class="o">-&gt;</span> <span class="kt">GetCommitVersionReply</span><span class="p">?</span> <span class="p">{</span>
+<span class="p">)</span> <span class="n">async</span> <span class="o">-&gt;</span> <span class="kt">GetCommitVersionReply</span><span class="p">?</span> <span class="p">{</span>
     <span class="c1">// 增加getCommitVersionRequests计数</span>
     <span class="n">myself</span><span class="o">.</span><span class="n">getCommitVersionRequests</span> <span class="o">+=</span> <span class="mi">1</span>
 
@@ -785,7 +2261,7 @@
 
     <span class="c1">// ...</span>
     <span class="c1">// 等待直到latestRequestNum至少达到req.requestNum - 1</span>
-    <span class="k">var</span> <span class="nv">latestRequestNum</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">lastVersionReplies</span><span class="o">.</span><span class="n">latestRequestNum</span>
+    <span class="k">var</span> <span class="nv">latestRequestNum</span> <span class="o">=</span> <span class="k">try</span> <span class="n">await</span> <span class="n">lastVersionReplies</span><span class="o">.</span><span class="n">latestRequestNum</span>
         <span class="o">.</span><span class="nf">atLeast</span><span class="p">(</span><span class="kt">VersionMetricHandle</span><span class="o">.</span><span class="kt">ValueType</span><span class="p">(</span><span class="n">req</span><span class="o">.</span><span class="n">requestNum</span> <span class="o">-</span> <span class="kt">UInt64</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>
 
     <span class="c1">// 如果存在请求编号对应的最后回复，则返回该回复</span>
@@ -843,7 +2319,7 @@
   <li>第三步，攻击者会调用 <code class="language-plaintext highlighter-rouge">getReward()</code> 方法，这个方法会调用 <code class="language-plaintext highlighter-rouge">_withdrawStakingToken()</code> 方法，其中会返回 <code class="language-plaintext highlighter-rouge">withdrawAmount</code> 这个变量。</li>
 </ul>
 
-<div class="language-rust highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">withdrawAmount</span> <span class="o">=</span> <span class="n">_stakingToken</span><span class="nf">.balanceOf</span><span class="p">(</span><span class="nf">address</span><span class="p">(</span><span class="n">this</span><span class="p">))</span><span class="nf">.sub</span><span class="p">(</span><span class="n">stakingTokenBefore</span><span class="p">);</span>
+<div class="language-rust highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">withdrawAmount</span> <span class="o">=</span> <span class="mi">_</span><span class="n">stakingToken</span><span class="nf">.balanceOf</span><span class="p">(</span><span class="nf">address</span><span class="p">(</span><span class="n">this</span><span class="p">))</span><span class="nf">.sub</span><span class="p">(</span><span class="n">stakingTokenBefore</span><span class="p">);</span>
 </code></pre></div></div>
 
 <p>它会通过 <code class="language-plaintext highlighter-rouge">_stakingToken</code> 也就是我们的 TUSD 总量来计算。而 <code class="language-plaintext highlighter-rouge">withdrawAmount</code> 就是用来传入到 <code class="language-plaintext highlighter-rouge">minter</code> 中，其价值的 30% 为总量负责铸造 HUNNY 代币的数量控制变量，从而造成大量的 <code class="language-plaintext highlighter-rouge">HUNNY</code> 被铸造。</p>
@@ -4009,320 +5485,4 @@ T_{增值税} = \left\{
   <li>说说 TargetDefinition 与 Xcode Project 的关系 ？</li>
   <li>Podfile 的文件格式有几种，分别是如何加载 ？</li>
   <li>Lockfile 和 Podfile 的关系</li>
-</ol>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="CocoaPods 历险记" /><category term="Ruby" /><summary type="html"><![CDATA[引子 在上文 CocoaPods 命令解析 中，我们通过对 CLAide 的源码分析，了解了 CocoaPods 是如何处理 pod 命令，多级命令又是如何组织和嵌套的，并解释了命令行输出所代表的含义。今天我们开始学习 Podfile 。 大多 iOS 工程师最先接触到的 CocoaPods 概念应该是 Podfile，而 Podfile 属于 cocoapods-core（以下简称 Core） 的两大概念之一。另外一个则是 Podspec (用于描述 Pod Library 的配置文件)，只有当你需要开发 Pod 组件的时候才会接触。 在介绍 Podfile 的内容结构之前，必须要谈谈 Xcode 的工程结构。 Xcode 工程结构 我们先来看一个极简 Podfile 声明： target 'Demo' do pod 'Alamofire', :path =&gt; './Alamofire' end 它编译后的工程目录如下： 如你所见 Podfile 的配置是围绕 Xcode 的这些工程结构：**Workspace、Project、Target 及 Build Setting **来展开的。作为包管理工具 CocoaPods 将所管理的 Pods 依赖库组装成一个个 Target，统一放入 Pods project 中的 Demo target，并自动配置好 Target 间的依赖关系。 之后将 Example 主工程和 Pods 工程一起打包到新建的 Example.workspace，配好主工程与 Pods 工程之间的依赖，完成最终转换。 接下来，我们来聊一聊这些 Xcode 结构： Target - 最小可编译单元 A target specifies a product to build and contains the instructions for building the product from a set of files in a project or workspace. 首先是 Target，它作为工程中最小的可编译单元，根据 ****Build Phases** 和 **Build Settings** 将源码作为输入，经编译后输出结果产物**。其输出结果可以是链接库、可执行文件或者资源包等，具体细节如下： Build Setting：比如指定使用的编译器，目标平台、编译参数、头文件搜索路径等； Build 时的前置依赖、执行的脚本文件； Build 生成目标的签名、Capabilities 等属性； Input：哪些源码或者资源文件会被编译打包； Output：哪些静态库、动态库会被链接； Project - Targets 的载体 An Xcode project is a repository for all the files, resources, and information required to build one or more software products. Project 就是一个独立的 Xcode 工程，作为一个或多个 Targets 的资源管理器，本身无法被编译。Project 所管理的资源都来自它所包含的 Targets。特点如下： 至少包含一个或多个可编译的 Target； 为所包含的 Targets 定义了一份默认编译选项，如果 Target 有自己的配置，则会覆盖 Project 的预设值； 能将其他 Project 作为依赖嵌入其中； 下图为 Project 与所包含对 Targets 的关系 Workspace - 容器 A workspace is an Xcode document that groups projects 作为纯粹的项目容器，Workspace 不参与任何编译链接过程，仅用于管理同层级的 Project，其特点： Workspace 可以包含多个 Projects； 同一个 Workspace 中的 Proejct 文件对于其他 Project 是默认可见的，这些 Projcts 会共享 workspace build directory ； 一个 Xcode Project 可以被包含在多个不同的 Workspace 中，因为每个 Project 都有独立的 Identity，默认是 Project Name； Scheme - 描述 Build 过程 An Xcode scheme defines a collection of targets to build, a configuration to use when building, and a collection of tests to execute. Scheme 是对于整个 Build 过程的一个抽象，它描述了 Xcode 应该使用哪种 Build Configurations 、执行什么任务、环境参数等来构建我们所需的 Target。 Scheme 中预设了六个主要过程： Build、Run、Test、Profile、Analyze、Archive。包括了我们对 Target 的所有操作，每一个过程都可以单独配置。 CocoaPods-Core The CocoaPods-Core gem provides support to work with the models of CocoaPods, for example the Podspecs or the Podfile. CocoaPods-Core 用于 CocoaPods 中配置文件的解析，包括 Podfile、Podspec 以及解析后的依赖锁存文件，如 Podfile.lock 等。 CocoaPods-Core 的文件构成 照例，我们先通过入口文件 lib/cocoapods-core.rb 来一窥 Core 项目的主要文件： module Pod require 'cocoapods-core/gem_version' class PlainInformative &lt; StandardError; end class Informative &lt; PlainInformative; end require 'pathname' require 'cocoapods-core/vendor' # 用于存储 PodSpec 中的版本号 autoload :Version, 'cocoapods-core/version' # pod 的版本限制 autoload :Requirement, 'cocoapods-core/requirement' # 配置 Podfile 或 PodSpec 中的 pod 依赖 autoload :Dependency, 'cocoapods-core/dependency' # 获取 Github 仓库信息 autoload :GitHub, 'cocoapods-core/github' # 处理 HTTP 请求 autoload :HTTP, 'cocoapods-core/http' # 记录最终 pod 的依赖信息 autoload :Lockfile, 'cocoapods-core/lockfile' # 记录 SDK 的名称和 target 版本 autoload :Platform, 'cocoapods-core/platform' # 对应 Podfile 文件的 class autoload :Podfile, 'cocoapods-core/podfile' # 管理 PodSpec 的集合 autoload :Source, 'cocoapods-core/source' # 管理基于 CDN 来源的 PodSpec 集合 autoload :CDNSource, 'cocoapods-core/cdn_source' # 管理基于 Trunk 来源的 PodSpec 集合 autoload :TrunkSource, 'cocoapods-core/trunk_source' # 对应 PodSpec 文件的 class autoload :Specification, 'cocoapods-core/specification' # 将 pod 信息转为 .yml 文件，用于 lockfile 的序列化 autoload :YAMLHelper, 'cocoapods-core/yaml_helper' # 记录 pod 依赖类型，是静态库/动态库 autoload :BuildType, 'cocoapods-core/build_type' ... Spec = Specification end 将这些 Model 类按照对应的依赖关系进行划分，层级如下： Podfile 的主要数据结构 先来了解 Podfile 的主要数据结构 Specification The Specification provides a DSL to describe a Pod. A pod is defined as a library originating from a source. A specification can support detailed attributes for modules of code  through subspecs. Specification 即存储 PodSpec 的内容，是用于描述一个 Pod 库的源代码和资源将如何被打包编译成链接库或 framework，后续将会介绍更多的细节。 TargetDefinition The TargetDefinition stores the information of a CocoaPods static library. The target definition can be linked with one or more targets of the user project. TargetDefinition 是一个多叉树结构，每个节点记录着 Podfile 中定义的 Pod 的 Source 来源、Build Setting、Pod 子依赖等。该树的根节点指向 Podfile，而 Podfile 中的 root_target_definitions 则记录着所有的 TargetDefinition 的根节点，正常情况下该 list 中只有一个 root 即 **Pods.project**。 为了便于阅读，简化了大量的 DSL 配置相关的方法和属性并对代码顺序做了调整，大致结构如下： module Pod class Podfile class TargetDefinition # 父节点: TargetDefinition 或者 Podfile attr_reader :parent # 子节点: TargetDefinition attr_reader :children # 记录 tareget 的配置信息 attr_accessor :internal_hash def root? parent.is_a?(Podfile) || parent.nil? end def root if root? self else parent.root end end def podfile root.parent end # ... end end 对应上一节 Xcode 工程结构中的 Podfile 关系如下： CocoaPods 正是巧妙利用了 Xcode 工程结构的特点，引入  Pods.project 这一中间层，将主工程的 Pods 依赖全部转接到 Pods.project 上，最后再将 Pods.project 作为主项目的依赖。尽管这么做也受到了一些质疑和诟病（所谓的侵入性太强），但笔者的观点是，正得益于 Pods.project 这一设计隔绝了第三方依赖库对于主项目的频繁更改，也便于后续的管理和更新，体现了软件工程中的开放-关闭原则。 比如，在 Pod 1.7.0 版本中支持的 Multiple Xcodeproj Generation 就是解决随着项目的迭代而日益增大的 Pods project 的问题。试想当你的项目中存在上百个依赖库，每个依赖库的变更都会影响到你的主工程，这将是非常可怕的问题。 Podfile The Podfile is a specification that describes the dependencies of the targets of one or more Xcode projects. Podfile 是用于描述一个或多个 Xcode Project 中各个 Targets 之间的依赖关系。 这些 Targets 的依赖关系对应的就是 TargetDefinition 树中的各子节点的层级关系。如前面所说，有了 Podfile 这个根节点的指向，仅需对依赖树进行遍历，就能轻松获取完整的依赖关系。 有了这层依赖树，对于某个 Pod 库的更新即是对树节点的更新，便可轻松的分析出此次更新涉及的影响。 简化调整后的 Podfile 代码如下： require 'cocoapods-core/podfile/dsl' require 'cocoapods-core/podfile/target_definition' module Pod class Podfile include Pod::Podfile::DSL # podfile 路径 attr_accessor :defined_in_file # 所有的 TargetDefinition 的根节点, 正常只有一个，即 Pods.project target attr_accessor :root_target_definitions # 记录 Pods.project 项目的配置信息 attr_accessor :internal_hash # 当前 DSL 解析使用的 TargetDefinition attr_accessor :current_target_definition # ... end end 直接看 dsl.rb，该文件内部定义了 Podfile DSL 支持的所有方法。通过 include 的使用将 Pod::Podfile::DSL 模块 Mix-in 后插入到 Podfile 类中。想了解更多 Mix-in 特性，移步 Ruby 特性之 Mix-in。 Lockfile The Lockfile stores information about the pods that were installed by  CocoaPods. Lockfile，顾名思义是用于记录最后一次 CocoaPods 所安装的 Pod 依赖库版本的信息快照。也就是生成的 **Podfile.lock。** 在 pod install 过程，Podfile 会结合它来确认最终所安装的 Pod 版本，固定 Pod 依赖库版本防止其自动更新。Lockfile 也作为 Pods 状态清单 (mainfest)，用于记录安装过程的中哪些 Pod 需要被删除或安装或更新等。 以开头的 Podfile 经 pod install 所生成的 Podfile.lock 为例： PODS: - Alamofire (4.6.0) DEPENDENCIES: - Alamofire (from `./Alamofire`) EXTERNAL SOURCES: Alamofire: :path: "./Alamofire" SPEC CHECKSUMS: Alamofire: 0dda98a0ed7eec4bdcd5fe3cdd35fcd2b3022825 PODFILE CHECKSUM: da12cc12a30cfb48ebc5d14e8f51737ab65e8241 COCOAPODS: 1.10.0.beta.2 我们来分析一下，通过该 Lockfile 能够获取哪些信息： Key 含义 PODS 记录所有 Pod 库的具体安装版本号 DEPENDENCIES 记录各 Pod 库之间的相互依赖关系，由于这里只有 Alamofire 且它无其他依赖，暂时无关看出区别 EXTERNAL SOURCES 记录部分通过外部源的 Pod 库（Git 引入、Path 引入） SPEC CHECKSUMS 记录当前各 Pod 库的 Podspec 文件 Hash 值，其实就是文件的 md5 PODFILE CHECKSUM 记录 Podfile 文件的 Hash 值，同样是 md5，确认是否有变更 COCOAPODS 记录上次所使用的 CocoaPods 版本 Podfile 内容加载 Podfile 文件类型 你可以在 CocoaPods 的 /lib/cocoapods/config.rb 找到 Podfile 所支持的文件类型： PODFILE_NAMES = [ 'CocoaPods.podfile.yaml', 'CocoaPods.podfile', 'Podfile', 'Podfile.rb', ].freeze CocoaPods 按照上述命名优先级来查找工程目录下所对应的 Podfile 文件。当发现目录中存在 CocoaPods.podfile.yaml 文件时会优先加载。很多同学可能只知道到 Podfile 支持 Ruby 的文件格式，而不了解它还支持了 YAML 格式。YAML 是 YAML Ain't Markup Language 的缩写，其 官方定义： YAML is a human friendly data serialization standard for all programming languages. 它是一种面向工程师友好的序列化语言。我们的 Lockfile 文件就是以 YAML 格式写入 Podfile.lock 中的。 Podfile 文件读取 回到 lib/cocoapods-core/podfile.rb 来看读取方法： module Pod class Podfile include Pod::Podfile::DSL def self.from_file(path) path = Pathname.new(path) unless path.exist? raise Informative, "No Podfile exists at path `#{path}`." end # 这里我们可以看出，Podfile 目前已经支持了结尾是 .podfile 和 .rb 后缀的文件名 # 其实是为了改善很多编译器使用文件后缀来确认 filetype，比如 vim # 相比与 Podfile 这个文件名要更加的友好 case path.extname when '', '.podfile', '.rb' Podfile.from_ruby(path) when '.yaml' # 现在也支持了 .yaml 格式 Podfile.from_yaml(path) else raise Informative, "Unsupported Podfile format `#{path}`." end end end from_file 在 pod install 命令执行后的 verify_podfile_exists! 中被调用的： def verify_podfile_exists! unless config.podfile raise Informative, "No `Podfile' found in the project directory." end end 而 Podfile 文件的读取就是 config.podfile  里触发的，代码在 CocoaPods 的 config.rb 文件中： def podfile_path_in_dir(dir) PODFILE_NAMES.each do |filename| candidate = dir + filename if candidate.file? return candidate end end nil end def podfile_path @podfile_path ||= podfile_path_in_dir(installation_root) end def podfile @podfile ||= Podfile.from_file(podfile_path) if podfile_path end 这里的方法 podfile 和 podfile_path 都是 lazy 加载的。最后 Core 的 from_file 将依据目录下的 Podfile 文件类型选择调用 from_yaml 或者 from_ruby。 从 Pod::Command::Install 命令到 Podfile 文件加载的调用栈如下： Podfile From Ruby 解析 当我们通过 pod init 来初始化 CocoaPods 项目时，默认生成的 Podfile 名称就是 Podfile，那就从 Podfile.from_ruby 开始。 def self.from_ruby(path, contents = nil) # ① contents ||= File.open(path, 'r:utf-8', &amp;:read) # 兼容 1.9 版本的 Rubinius 中的编码问题 if contents.respond_to?(:encoding) &amp;&amp; contents.encoding.name != 'UTF-8' contents.encode!('UTF-8') end # 对 Podfile 中不规范的单引号或双引号进行检查，并进行自动修正，及抛出错误 if contents.tr!('“”‘’‛', %(""''')) CoreUI.warn "..." end # ② podfile = Podfile.new(path) do begin eval(contents, nil, path.to_s) rescue Exception =&gt; e message = "Invalid `#{path.basename}` file: #{e.message}" raise DSLError.new(message, path, e, contents) end end podfile end ① 是对 Podfile 内容的读取和编码，同时对可能出现的单引号和双引号的匹配问题进行了修正。② 以 path 和 block 为入参进行 podfile 类的初始化并将其放回，保存在全局的 config.podfile 中。 Tips: 如果要在 Ruby 对象的初始化中传入参数，需要重载 Object 的 initialize 方法，这里的 Podfile.new(…) 本质上是 initialize 的方法调用。 initialize 方法所传入的尾随闭包 block 的核心在于内部的 eval 函数（在 CocoaPods 核心组件 中有提到）： eval(contents, nil, path.to_s) 它将 Podfile 中的文本内容转化为方法执行，也就是说里面的参数是一段 Ruby 的代码字符串，通过 eval 方法可以直接执行。继续看 Podfile 的 initialize 方法： def initialize(defined_in_file = nil, internal_hash = {}, &amp;block) self.defined_in_file = defined_in_file @internal_hash = internal_hash if block default_target_def = TargetDefinition.new('Pods', self) default_target_def.abstract = true @root_target_definitions = [default_target_def] @current_target_definition = default_target_def instance_eval(&amp;block) else @root_target_definitions = [] end end 它定义了三个参数： 参数 定义 defined_in_file Podfile 文件路径 internal_hash 通过 yaml 序列化得到的 Podfile 配置信息，保存在 internal_hash 中 block 用于映射 Podfile 的 DSL 配置 需要注意的是，通过 from_ruby 初始化的 Podfile 只传入了参数 1 和 3，参数 2 internal_hash 则是提供给 from_yaml 的。 当 block 存在，会初始化名为 Pods 的 TargetDefinition 对象，用于保存 Pods project 的相关信息和 Pod 依赖。然后调用 instance_eval 执行传入的 block，将 Podfile 的 DSL 内容转换成对应的方法和参数，最终将参数存入 internal_hash 和对应的 target_definitions 中。 Tips: 在 Ruby 中存在两种不同的方式来执行代码块 block，分别是 instance_eval 和 class_eval。 class_eval 的执行上下文与调用类相关，调用者是类名或者模块名，而 instance_eval 的调用者可以是类的实例或者类本身。细节看 StackoverFlow。 Podfile From YAML 解析 YAML 格式的 Podfile 加载需要借助 YAMLHelper 类来完成，YAMLHelper 则是基于 yaml 的简单封装。 def self.from_yaml(path) string = File.open(path, 'r:utf-8', &amp;:read) # 为了解决 Rubinius incomplete encoding in 1.9 mode # https://github.com/rubinius/rubinius/issues/1539 if string.respond_to?(:encoding) &amp;&amp; string.encoding.name != 'UTF-8' string.encode!('UTF-8') end hash = YAMLHelper.load_string(string) from_hash(hash, path) end def self.from_hash(hash, path = nil) internal_hash = hash.dup target_definitions = internal_hash.delete('target_definitions') || [] podfile = Podfile.new(path, internal_hash) target_definitions.each do |definition_hash| definition = TargetDefinition.from_hash(definition_hash, podfile) podfile.root_target_definitions &lt;&lt; definition end podfile end 通过 from_yaml 将文件内容转成 Ruby hash 后转入 from_hash 方法。 区别于 from_ruby，这里调用的 initialize 将读取的 hash 直接存入 internal_hash，然后利用 TargetDefinition.from_hash 来完成的 hash 内容到 targets 的转换，因此，这里无需传入 block 进行 DSL 解析和方法转换。 Podfile 内容解析 前面提到 Podfile 的内容最终保存在 internal_hash 和 target_definitions 中，本质上都是使用了 hash 来保存数据。由于 YAML 文件格式的 Podfile 加载后就是 hash 对象，无需过多加工。唯一需要处理的是递归调用 TargetDefinition 的 from_hash 方法来解析 target 子节点的数据。 因此，接下来的内容解析主要针对 Ruby 文件格式的 DSL 解析，我们以 pod 方法为例： target 'Example' do pod 'Alamofire' end 当解析到 pod 'Alamofire' 时，会先通过 eval(contents, nil, path.to_s 将其转换为 dsl.rb 中的方法： def pod(name = nil, *requirements) unless name raise StandardError, 'A dependency requires a name.' end current_target_definition.store_pod(name, *requirements) end name 为 Alamofire，由于我们没有指定对应的 Alamofire 版本，默认会使用最新版本。requirements  是控制 该 pod 来源获取或者 pod target 的编译选项等，例如： pod 'Alamofire', '0.9' pod 'Alamofire', :modular_headers =&gt; true pod 'Alamofire', :configurations =&gt; ['Debug', 'Beta'] pod 'Alamofire', :source =&gt; 'https://github.com/CocoaPods/Specs.git' pod 'Alamofire', :subspecs =&gt; ['Attribute', 'QuerySet'] pod 'Alamofire', :testspecs =&gt; ['UnitTests', 'SomeOtherTests'] pod 'Alamofire', :path =&gt; '~/Documents/AFNetworking' pod 'Alamofire', :podspec =&gt; 'https://example.com/Alamofire.podspec' pod 'Alamofire', :git =&gt; 'https://github.com/looseyi/Alamofire.git', :tag =&gt; '0.7.0' Tips：requirements 最终是以 Gem::Requirement 对象来保存的。关于 pod 详细说明请移步：Podfile 手册。 对 name 进行校验后，直接转入 current_target_definition 毕竟 Pod 库都是存在 Pods.project 之下： def store_pod(name, *requirements) return if parse_subspecs(name, requirements) # This parse method must be called first parse_inhibit_warnings(name, requirements) parse_modular_headers(name, requirements) parse_configuration_whitelist(name, requirements) parse_project_name(name, requirements) if requirements &amp;&amp; !requirements.empty? pod = { name =&gt; requirements } else pod = name end get_hash_value('dependencies', []) &lt;&lt; pod nil end def get_hash_value(key, base_value = nil) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = base_value if internal_hash[key].nil? internal_hash[key] end def set_hash_value(key, value) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = value end 经过一系列检查之后，调用 get_hash_value 获取 internal_hash 的 dependencies，并将 name 和 requirements 选项存入。 这里的 dependencies key 是定义在 TargetDefinition 文件的 **HASH_KEYS**，表示 Core 所支持的配置参数: HASH_KEYS = %w( name platform podspecs exclusive link_with link_with_first_target inhibit_warnings use_modular_headers user_project_path build_configurations project_names dependencies script_phases children configuration_pod_whitelist uses_frameworks swift_version_requirements inheritance abstract swift_version ).freeze Tips：freeze 表示该数组不可修改。另外，%w 用于表示其中元素被单引号括起的数组。 %W(#{foo} Bar Bar\ with\ space) =&gt; [“Foo”, “Bar”, “Bar with space”] 对应的还有 %W 表示其中元素被双引号括起的数组。 整个映射过程如下： 精细化的 Podfile 配置 最后一节让我们来展示一下 💪，看看 Podfile 所谓的 targets 之间的依赖关系可以玩出什么花来 😂。 Target 嵌套 最简单的 Podfile 就是文章开头所展示的，不过在 Podfile 中还可以对 Target 进行嵌套使用。假设在我们的主工程同时维护了三个项目，它们都依赖了 Alamofire，通过俄罗斯套娃就能轻松满足条件： target 'Demo1' do pod 'Alamofire' target 'Demo2' do target 'Demo3' do end end end 编译后的 Pods.project 项目结构如下： 我们知道，CocoaPods 在 Pods.project 中为每个在 Podfile 中声明的 Target 生成一个与之对应的专属 Target 来集成它的 Pod 依赖。对于有依赖关系的 Target 其生成的专属 Target 名称则会按照依赖关系叠加来命名，如  target Demo3 的专属 Target 名称为 Pods-Demo1-Demo2-Demo3。安装完成后主项目将会引入该专属 Target 来完成依赖关联，如 Demo3： 关于 Target 嵌套，一个父节点是可以有多个子节点的： target 'Demo1' do pod 'Alamofire' target 'Demo2' do pod 'RxSwift' end target 'Demo3' do pod 'SwiftyJSON' end end Abstract Target 上面例子中，由于 Demo1 与 Demo2 都需要依赖 Alamofire，我们通过 Target 嵌套让 Demo2 来继承 Demo1 的 Pods 库依赖。这么做可能会有一个限制，就是当 Demo1 的 Pod 依赖并非 Demo2 所需要的时候，就会有依赖冗余。此时就需要 Abstract Target 登场了。例如： abstract_target 'Networking' do pod 'Alamofire' target 'Demo1' do pod 'RxSwift' end target 'Demo2' do pod 'ReactCocoa' end target 'Demo3' do end end 将网络请求的 pod 依赖抽象到 Networking target 中，这样就能避免 Demo2 对 RxSwift 的依赖。这种方式配置所生成的 Pods.project 并不会存在名称为 Networking 的 Target，它仅会在主工程的专属 Target 中留下印记： 总结 本文结合 Xcode 工程结构来展开 CocoaPods-Core 的 Podfile 之旅，主要感受如下： 再一次感受了 Ruby 语言的动态之美，给我一个字符串，还你一个未知世界； 结合 Xcode 工程结构更好的理解了 Podfile 的设计初衷，基础知识很重要； 所谓“算法无用论”这种事情，在计算机的世界是不存在的，没有好的数据结构知识如何更好的抽象； 了解 Podfile 的 DSL 是如何映射到内存中，又是如何来存储每个关键数据的 知识点问题梳理 这里罗列了四个问题用来考察你是否已经掌握了这篇文章，如果没有建议你加入**收藏 **再次阅读： 说说 TargetDefinition 的数据结构 ？ 说说 TargetDefinition 与 Xcode Project 的关系 ？ Podfile 的文件格式有几种，分别是如何加载 ？ Lockfile 和 Podfile 的关系]]></summary></entry><entry><title type="html">公积金贷买房能省多少钱</title><link href="https://www.desgard.com/2020/09/14/buy-big-house-in-sh-1.html" rel="alternate" type="text/html" title="公积金贷买房能省多少钱" /><published>2020-09-14T00:00:00-08:00</published><updated>2020-09-14T00:00:00-08:00</updated><id>https://www.desgard.com/2020/09/14/buy-big-house-in-sh-1</id><content type="html" xml:base="https://www.desgard.com/2020/09/14/buy-big-house-in-sh-1.html"><![CDATA[<blockquote>
-  <p>我给自己定了一个将近 700 天的计划，这就是在上海买房定居。于是开启了研究购房政策、研究小区和板块、研究购房注意事项等一系列的调研和研究。我将这些笔记归档成文章，发表在公众号与大家分享。</p>
-</blockquote>
-
-<p><strong>今天距离购房还有 675 天。</strong></p>
-
-<p>这篇文章来讨论使用公积金贷款买房的最大化省钱空间。<strong>以下讨论均针对于上海市</strong>。因为公积金贷款比商业贷款利率低了近两个点，所以公积金贷款也是购房者的首选。下面我来较为全面的记录一下公积金贷款的所有细节问题。</p>
-
-<h1 id="使用公积金贷款的条件">使用公积金贷款的条件</h1>
-
-<ol>
-  <li>购买上海市具有所有权的自住住房；</li>
-  <li>申请贷款前 6 个月连续正常缴存住房公积金；</li>
-  <li>借款人家庭没有尚未还清的公积金债务；</li>
-</ol>
-
-<h1 id="利率数据">利率数据</h1>
-
-<p>首先先给出公积金贷款的贷款利率（以下表内加粗为一般大家所需要关注的数据）：</p>
-
-<table>
-  <thead>
-    <tr>
-      <th style="text-align: left">贷款年限</th>
-      <th style="text-align: left">首套房、二套房普通住宅（基准利率 - 2015.4.8 起开始执行）</th>
-      <th style="text-align: left">二套房非普通住宅（1.1 倍利率）</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td style="text-align: left">五年以下（包含五年）</td>
-      <td style="text-align: left">2.75%</td>
-      <td style="text-align: left">3.025%</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">五年以上</td>
-      <td style="text-align: left"><strong>3.25%</strong></td>
-      <td style="text-align: left">3.575%</td>
-    </tr>
-  </tbody>
-</table>
-
-<h1 id="最高贷款额度">最高贷款额度</h1>
-
-<p>这里不讨论非普通住宅。</p>
-
-<ul>
-  <li>普通住宅：按所在地一般民用住宅建筑标准来建造的作为居住用途的房屋，目前多为多层住宅与高层住宅。</li>
-  <li>非普通住宅：非普通住宅一般指宅建筑面积较大或用作商业用途的房子。</li>
-</ul>
-
-<table>
-  <thead>
-    <tr>
-      <th style="text-align: left">所购住房</th>
-      <th style="text-align: left">首套房</th>
-      <th style="text-align: left">首套房</th>
-      <th style="text-align: left">二套房普通</th>
-      <th style="text-align: left">二套房普通</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td style="text-align: left">贷款家庭</td>
-      <td style="text-align: left">1 人贷款</td>
-      <td style="text-align: left"><strong>≥ 2 人贷款</strong></td>
-      <td style="text-align: left">1 人贷款</td>
-      <td style="text-align: left">≥ 2 人贷款</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">缴纳住房公积金最高可贷金额</td>
-      <td style="text-align: left">50 万</td>
-      <td style="text-align: left"><strong>100 万</strong></td>
-      <td style="text-align: left">50 万</td>
-      <td style="text-align: left">100 万</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">缴纳补充公积金最高可贷金额</td>
-      <td style="text-align: left">10 万</td>
-      <td style="text-align: left"><strong>20 万</strong></td>
-      <td style="text-align: left">10 万</td>
-      <td style="text-align: left">20 万</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">可贷金额总计</td>
-      <td style="text-align: left">60 万</td>
-      <td style="text-align: left"><strong>120 万</strong></td>
-      <td style="text-align: left">60 万</td>
-      <td style="text-align: left">120 万</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">首付比列</td>
-      <td style="text-align: left"><strong>≤ 90 平米，不低于 20%; ＞ 90 平米不低于 30%</strong></td>
-      <td style="text-align: left">同左</td>
-      <td style="text-align: left">不低于 30\%</td>
-      <td style="text-align: left">同左</td>
-    </tr>
-  </tbody>
-</table>
-
-<p>这里面我们可以发现住房公积金和补充公积金是有个上限值，但是如何出自己的可贷公积金的数值呢？其实是有如下计算公式：假如我们另当前住房公积金账户余额是，补充公积金账户余额是，则最高可贷金额有如下关系：</p>
-
-\[\begin{cases}
-f(x, y)=40x+20y \\
-40x \leq 50 \times 10^{4} \\ 
-20y \leq 10 \times 10^{4} 
-\end{cases}\]
-
-<p>通俗的翻译过来就是，<strong>公积金最高可贷金额 = 住房公积金余额 × 40 + 补充公积金余额 × 20</strong>。所以通过不等式反解我们可得，<strong>如果我们想最大的利用公积金，那么我们住房公积金最少需要有 12500 元的余额、补充公积金需要有 5000 块钱的余额，就满足了最高可贷金额的条件。</strong></p>
-
-<h1 id="贷款年限和贷款人年龄限制">贷款年限和贷款人年龄限制</h1>
-
-<p>首先，如果是新建商品房，也就是房龄为 0 年的房子，最长贷款年限是 30 年。然后我们说二手房，它有以下规则：</p>
-
-<table>
-  <thead>
-    <tr>
-      <th style="text-align: left">房龄</th>
-      <th style="text-align: left">最长贷款年限</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td style="text-align: left">≤ 5 年</td>
-      <td style="text-align: left">30 年</td>
-    </tr>
-    <tr>
-      <td style="text-align: left">6 - 19 年</td>
-      <td style="text-align: left"><strong>35 年 - 房龄（假如是 10 年房龄，则最高可贷 25 年）</strong></td>
-    </tr>
-    <tr>
-      <td style="text-align: left">≥ 20 年</td>
-      <td style="text-align: left">15 年</td>
-    </tr>
-  </tbody>
-</table>
-
-<h1 id="贷款算法">贷款算法</h1>
-
-<p>同商业贷款的算法相同，公积金贷款也分成等额本金和等额本息两种算法。考虑到更多的人愿意均摊风险以及银行希望获取到更高的利息收入，所以这里我均采用<strong>等额本息来计算还款总额</strong>。</p>
-
-<h2 id="每月月供">每月月供</h2>
-
-\[月供额 = \frac{月利率 \times (1+月利率)^{还款月数}}{(1+月利率)^{还款月数} - 1} \times 贷款本金\]
-
-<p>其中月利率的计算方法：</p>
-
-\[月利率 = \frac{年利率}{12}\]
-
-<h2 id="其他约束">其他约束</h2>
-
-<p>除了我们上文提到的公积金余额对于贷款的约束，我们还要考虑房龄所带来的影响：</p>
-
-\[还款月数 = (35 - 房龄) \times 12\]
-
-<h2 id="举例计算">举例计算</h2>
-
-<p>以上就是我们要考虑的所有月数条件，那么我们来举一个例子来进行计算。假如我们现在要买一个 2010 年（房龄 10 年的二手房），总价是 400 万。使用了 35\% 的首付比例之后，我们需要<strong>贷款 260 万</strong>，最长贷款时间 25 年，也就是<strong>还款月数 300 个月</strong>。</p>
-
-<h3 id="情况一全部使用商业贷款">情况一：全部使用商业贷款</h3>
-
-<p>先要确定一下商业贷款的利息，我这里查阅了一下资料，由于上海的商贷金额往往较高，银行会对利息进行 95 折的优惠，从 4.9\% 的基准利率下调到 4.655\%。但今年国家出了 LPR 的利息策略，<strong>我们用当前 8 月份的 LPR 利息 4.65\% 来计算</strong>。首先来算月利率：</p>
-
-\[月利率 = \frac{4.65\%}{12} = 0.003875\]
-
-<p>然后我们来带入计算月供：</p>
-
-\[\begin{split}
-月供额 &amp;= \frac {0.003875 \times (1 + 0.003875)^{300}}{(1 + 0.003875)^{300} - 1} \times 2.6 \times 10^6 \\
-&amp;\approx 14673.899\ 元 
-\end{split}\]
-
-\[\begin{equation}
-\begin{split}
-月供额 &amp;= \frac {0.003875 \times (1 + 0.003875)^{300}}{(1 + 0.003875)^{300} - 1} \times 2.6 \times 10^6 \\
-&amp;\approx 14673.899\ 元 
-\end{split}
-\end{equation}\]
-
-<p>使用月供额来乘以 30 个月算出总还款：</p>
-
-\[总还款 = 30 * 14673.899 = 4402169.7\ 元\]
-
-<h3 id="情况二使用最大组合贷">情况二：使用最大组合贷</h3>
-
-<p>由于<strong>公积金贷款只能贷 120 万，所以采用 120 万是公积金贷，利息是五年以上的 3.75\%。我们用当前 8 月份的 LPR 利息 4.65\% 当做商业贷款的利息，商业贷款 140 万</strong>。</p>
-
-<p>同上述计算法相同，带入公式。</p>
-
-<p><strong>① 公积金贷款</strong></p>
-
-<p>公积金贷款的月供：</p>
-
-\[公积金月供 \approx 6169.57 元\]
-
-<p>300 个月公积金总还款：</p>
-
-\[公积金总还款 = 1850871 \ 元\]
-
-<p><strong>② 商业贷款</strong></p>
-
-<p>商业贷款月供：</p>
-
-\[商业贷款月供 \approx 7901.33\ 元\]
-
-<p>300 个月商贷总还款：</p>
-
-\[商贷总还款 = 2370399元\]
-
-<p>我们得到总还款数：</p>
-
-\[总还款 = 1850871 + 2370399 = 4221270 元\]
-
-<h3 id="结果分析">结果分析</h3>
-
-<p>从上面的计算结果来看，我们购买房龄为 10 年的二手房，加入总价为 400 万元，则选择组合贷<strong>可以节省 180900 元</strong>。</p>
-
-<h1 id="数据分析">数据分析</h1>
-
-<p>上面已经给出了等额本息的计算方法。所以接下来进行控制变量，<strong>我们让贷款年限映射到正实数区间，让其投影在 5 年与 30 年之间</strong>。保证贷款金额为 400 万。然后我们来计算纯商贷和使用组合贷的数据。蓝色线代表使用纯商贷模式，红色线代表使用组合贷模式。</p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia640" alt="" /></p>
-
-<p>由图一可以看出，<strong>还款年份数越多，其所需还款金额越多，也就意味着利息越高</strong>。而红（组合贷）与蓝（纯商贷）的差距也越来越大。<strong>并且由右图可知，当还款年份数越多，组合贷的优势愈加明显</strong>。</p>
-
-<h1 id="总结">总结</h1>
-
-<p>接下来我们来总结一下买房贷款的最大化利益策略：</p>
-
-<ol>
-  <li>所以贷款买房尽量可以使用公积金贷款。可贷最大公积金额度需要我们以及我们的配偶具有<strong>住房公积金余额 12500 元、补充公积金余额 5000 元。</strong></li>
-  <li>根据<strong>最大贷款额原则</strong>（之后会讲到，结论是“首套房付最少的首付，用最大的杠杆贷最多的款，选择 30 年等额本息法，拒不提前还款”策略可达最大收益），<strong>当我们将还款时间设置为 30 年的上限阈值，在公积金贷款中也可以获得最大化的成本节约</strong>。当然，这就要求我们购买新房和房龄小的二手房。</li>
-</ol>
-
-<p>如果你有任何问题以及更好的建议，<strong>可以在下方评论区留言</strong>。</p>
-
-<h1 id="相关数据分析代码">相关数据分析代码</h1>
-
-<p>以下代码由我个人编写，可在 Jupyter Notebook 环境下直接运行。</p>
-
-<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="s">"""等额本息算法描述"""</span>
-
-<span class="kn">import</span> <span class="nn">numpy</span> <span class="k">as</span> <span class="n">np</span>
-<span class="kn">import</span> <span class="nn">math</span>
-
-<span class="c1"># 等额本息算法
-</span><span class="k">def</span> <span class="nf">averageCapitalPlusInterest</span><span class="p">(</span><span class="n">principal</span><span class="p">,</span> <span class="n">anualInterestRate</span><span class="p">,</span> <span class="n">month</span><span class="p">):</span>
-    <span class="s">"""
-    principal 表示贷款总额, anualInterestRate 表示年利率, month 表示房贷月份
-    """</span>
-    <span class="c1"># 计算每月应还款金额
-</span>    <span class="n">monthlyPayment</span> <span class="o">=</span> <span class="n">np</span><span class="p">.</span><span class="n">around</span><span class="p">(</span><span class="n">principal</span> <span class="o">*</span> <span class="n">averageCapitalPlusInterestRate</span><span class="p">(</span><span class="n">month</span><span class="p">,</span> <span class="n">monthlyInterestRate</span><span class="p">(</span><span class="n">anualInterestRate</span><span class="p">)),</span> <span class="mi">2</span><span class="p">)</span>
-    <span class="c1"># 还款总额
-</span>    <span class="n">totalPayment</span> <span class="o">=</span> <span class="n">np</span><span class="p">.</span><span class="n">around</span><span class="p">(</span><span class="n">monthlyPayment</span> <span class="o">*</span> <span class="n">month</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">totalPayment</span>
-
-<span class="c1"># 计算每月利率
-</span><span class="k">def</span> <span class="nf">monthlyInterestRate</span><span class="p">(</span><span class="n">anualInterestRate</span><span class="p">):</span>
-    <span class="n">s</span> <span class="o">=</span> <span class="n">anualInterestRate</span> <span class="o">/</span> <span class="mi">12</span>
-    <span class="k">return</span> <span class="n">s</span>
-
-<span class="c1"># 计算比例系数
-</span><span class="k">def</span> <span class="nf">averageCapitalPlusInterestRate</span><span class="p">(</span><span class="n">month</span><span class="p">,</span> <span class="n">monthlyInterestRate</span><span class="p">):</span>
-    <span class="n">R</span> <span class="o">=</span> <span class="n">monthlyInterestRate</span>
-    <span class="n">N</span> <span class="o">=</span> <span class="n">month</span>
-    <span class="n">I</span> <span class="o">=</span> <span class="n">R</span> <span class="o">*</span> <span class="n">math</span><span class="p">.</span><span class="nb">pow</span><span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="n">R</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="nb">pow</span><span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="n">R</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">I</span>
-
-<span class="s">"""贷款数据模拟"""</span>
-<span class="c1"># 全商贷
-</span><span class="n">r</span> <span class="o">=</span> <span class="mf">0.0465</span>
-<span class="n">ms</span> <span class="o">=</span> <span class="p">[</span><span class="mi">12</span> <span class="o">*</span> <span class="n">mi</span> <span class="k">for</span> <span class="n">mi</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">31</span><span class="p">)]</span>
-<span class="n">t</span> <span class="o">=</span> <span class="mi">4000000</span>
-<span class="n">res</span> <span class="o">=</span> <span class="p">[]</span>
-
-<span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">ms</span><span class="p">:</span>
-    <span class="n">res</span><span class="p">.</span><span class="n">append</span><span class="p">(</span><span class="n">averageCapitalPlusInterest</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">m</span><span class="p">))</span>
-<span class="n">res</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="p">.</span><span class="n">around</span><span class="p">(</span><span class="n">x</span> <span class="o">/</span> <span class="mi">10000</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">res</span><span class="p">]</span>
-
-<span class="c1"># 组合贷
-</span>
-<span class="n">r1</span> <span class="o">=</span> <span class="mf">0.0465</span>
-<span class="n">r2</span> <span class="o">=</span> <span class="mf">0.0375</span>
-<span class="n">t2</span> <span class="o">=</span> <span class="mi">1200000</span>
-<span class="n">t1</span> <span class="o">=</span> <span class="n">t</span> <span class="o">-</span> <span class="n">t2</span>
-
-<span class="n">rest</span> <span class="o">=</span> <span class="p">[]</span>
-
-<span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">ms</span><span class="p">:</span>
-    <span class="n">rest</span><span class="p">.</span><span class="n">append</span><span class="p">(</span><span class="n">averageCapitalPlusInterest</span><span class="p">(</span><span class="n">t1</span><span class="p">,</span> <span class="n">r1</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span> <span class="o">+</span> <span class="n">averageCapitalPlusInterest</span><span class="p">(</span><span class="n">t2</span><span class="p">,</span> <span class="n">r2</span><span class="p">,</span> <span class="n">m</span><span class="p">))</span>
-<span class="n">rest</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="p">.</span><span class="n">around</span><span class="p">(</span><span class="n">x</span> <span class="o">/</span> <span class="mi">10000</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">rest</span><span class="p">]</span>
-
-<span class="s">"""做图"""</span>
-
-<span class="kn">import</span> <span class="nn">matplotlib.pyplot</span> <span class="k">as</span> <span class="n">plt</span>
-
-<span class="n">year</span> <span class="o">=</span> <span class="p">[</span><span class="n">m</span> <span class="o">//</span> <span class="mi">12</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">ms</span><span class="p">]</span>
-
-<span class="n">plt</span><span class="p">.</span><span class="n">subplot</span><span class="p">(</span><span class="mi">221</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">plot</span><span class="p">(</span><span class="n">year</span><span class="p">,</span> <span class="n">res</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">plot</span><span class="p">(</span><span class="n">year</span><span class="p">,</span> <span class="n">rest</span><span class="p">,</span> <span class="s">'r'</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s">"Loan Time - Year"</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s">"Repayment Amount - RMB"</span><span class="p">)</span>
-
-<span class="n">plt</span><span class="p">.</span><span class="n">subplot</span><span class="p">(</span><span class="mi">222</span><span class="p">)</span>
-<span class="n">detal</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">res</span><span class="p">)):</span>
-    <span class="n">detal</span><span class="p">.</span><span class="n">append</span><span class="p">(</span><span class="n">res</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">-</span> <span class="n">rest</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
-
-<span class="n">rects</span> <span class="o">=</span> <span class="n">plt</span><span class="p">.</span><span class="n">bar</span><span class="p">(</span><span class="n">year</span><span class="p">,</span> <span class="n">detal</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s">"Loan Time - Year"</span><span class="p">)</span>
-<span class="n">plt</span><span class="p">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s">"Savings - RMB"</span><span class="p">)</span>
-
-<span class="k">for</span> <span class="n">rect</span> <span class="ow">in</span> <span class="n">rects</span><span class="p">:</span>
-    <span class="n">height</span> <span class="o">=</span> <span class="n">np</span><span class="p">.</span><span class="n">around</span><span class="p">(</span><span class="n">rect</span><span class="p">.</span><span class="n">get_height</span><span class="p">(),</span> <span class="mi">1</span><span class="p">)</span>
-    <span class="n">plt</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">rect</span><span class="p">.</span><span class="n">get_x</span><span class="p">()</span> <span class="o">+</span> <span class="n">rect</span><span class="p">.</span><span class="n">get_width</span><span class="p">()</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">height</span><span class="o">+</span><span class="mi">1</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">height</span><span class="p">),</span> <span class="n">ha</span><span class="o">=</span><span class="s">"center"</span><span class="p">,</span> <span class="n">va</span><span class="o">=</span><span class="s">"bottom"</span><span class="p">)</span>
-</code></pre></div></div>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="冬瓜买房笔记" /><category term="数学建模" /><summary type="html"><![CDATA[我给自己定了一个将近 700 天的计划，这就是在上海买房定居。于是开启了研究购房政策、研究小区和板块、研究购房注意事项等一系列的调研和研究。我将这些笔记归档成文章，发表在公众号与大家分享。 今天距离购房还有 675 天。 这篇文章来讨论使用公积金贷款买房的最大化省钱空间。以下讨论均针对于上海市。因为公积金贷款比商业贷款利率低了近两个点，所以公积金贷款也是购房者的首选。下面我来较为全面的记录一下公积金贷款的所有细节问题。 使用公积金贷款的条件 购买上海市具有所有权的自住住房； 申请贷款前 6 个月连续正常缴存住房公积金； 借款人家庭没有尚未还清的公积金债务； 利率数据 首先先给出公积金贷款的贷款利率（以下表内加粗为一般大家所需要关注的数据）： 贷款年限 首套房、二套房普通住宅（基准利率 - 2015.4.8 起开始执行） 二套房非普通住宅（1.1 倍利率） 五年以下（包含五年） 2.75% 3.025% 五年以上 3.25% 3.575% 最高贷款额度 这里不讨论非普通住宅。 普通住宅：按所在地一般民用住宅建筑标准来建造的作为居住用途的房屋，目前多为多层住宅与高层住宅。 非普通住宅：非普通住宅一般指宅建筑面积较大或用作商业用途的房子。 所购住房 首套房 首套房 二套房普通 二套房普通 贷款家庭 1 人贷款 ≥ 2 人贷款 1 人贷款 ≥ 2 人贷款 缴纳住房公积金最高可贷金额 50 万 100 万 50 万 100 万 缴纳补充公积金最高可贷金额 10 万 20 万 10 万 20 万 可贷金额总计 60 万 120 万 60 万 120 万 首付比列 ≤ 90 平米，不低于 20%; ＞ 90 平米不低于 30% 同左 不低于 30\% 同左 这里面我们可以发现住房公积金和补充公积金是有个上限值，但是如何出自己的可贷公积金的数值呢？其实是有如下计算公式：假如我们另当前住房公积金账户余额是，补充公积金账户余额是，则最高可贷金额有如下关系： \[\begin{cases} f(x, y)=40x+20y \\ 40x \leq 50 \times 10^{4} \\ 20y \leq 10 \times 10^{4} \end{cases}\] 通俗的翻译过来就是，公积金最高可贷金额 = 住房公积金余额 × 40 + 补充公积金余额 × 20。所以通过不等式反解我们可得，如果我们想最大的利用公积金，那么我们住房公积金最少需要有 12500 元的余额、补充公积金需要有 5000 块钱的余额，就满足了最高可贷金额的条件。 贷款年限和贷款人年龄限制 首先，如果是新建商品房，也就是房龄为 0 年的房子，最长贷款年限是 30 年。然后我们说二手房，它有以下规则： 房龄 最长贷款年限 ≤ 5 年 30 年 6 - 19 年 35 年 - 房龄（假如是 10 年房龄，则最高可贷 25 年） ≥ 20 年 15 年 贷款算法 同商业贷款的算法相同，公积金贷款也分成等额本金和等额本息两种算法。考虑到更多的人愿意均摊风险以及银行希望获取到更高的利息收入，所以这里我均采用等额本息来计算还款总额。 每月月供 \[月供额 = \frac{月利率 \times (1+月利率)^{还款月数}}{(1+月利率)^{还款月数} - 1} \times 贷款本金\] 其中月利率的计算方法： \[月利率 = \frac{年利率}{12}\] 其他约束 除了我们上文提到的公积金余额对于贷款的约束，我们还要考虑房龄所带来的影响： \[还款月数 = (35 - 房龄) \times 12\] 举例计算 以上就是我们要考虑的所有月数条件，那么我们来举一个例子来进行计算。假如我们现在要买一个 2010 年（房龄 10 年的二手房），总价是 400 万。使用了 35\% 的首付比例之后，我们需要贷款 260 万，最长贷款时间 25 年，也就是还款月数 300 个月。 情况一：全部使用商业贷款 先要确定一下商业贷款的利息，我这里查阅了一下资料，由于上海的商贷金额往往较高，银行会对利息进行 95 折的优惠，从 4.9\% 的基准利率下调到 4.655\%。但今年国家出了 LPR 的利息策略，我们用当前 8 月份的 LPR 利息 4.65\% 来计算。首先来算月利率： \[月利率 = \frac{4.65\%}{12} = 0.003875\] 然后我们来带入计算月供： \[\begin{split} 月供额 &amp;= \frac {0.003875 \times (1 + 0.003875)^{300}}{(1 + 0.003875)^{300} - 1} \times 2.6 \times 10^6 \\ &amp;\approx 14673.899\ 元 \end{split}\] \[\begin{equation} \begin{split} 月供额 &amp;= \frac {0.003875 \times (1 + 0.003875)^{300}}{(1 + 0.003875)^{300} - 1} \times 2.6 \times 10^6 \\ &amp;\approx 14673.899\ 元 \end{split} \end{equation}\] 使用月供额来乘以 30 个月算出总还款： \[总还款 = 30 * 14673.899 = 4402169.7\ 元\] 情况二：使用最大组合贷 由于公积金贷款只能贷 120 万，所以采用 120 万是公积金贷，利息是五年以上的 3.75\%。我们用当前 8 月份的 LPR 利息 4.65\% 当做商业贷款的利息，商业贷款 140 万。 同上述计算法相同，带入公式。 ① 公积金贷款 公积金贷款的月供： \[公积金月供 \approx 6169.57 元\] 300 个月公积金总还款： \[公积金总还款 = 1850871 \ 元\] ② 商业贷款 商业贷款月供： \[商业贷款月供 \approx 7901.33\ 元\] 300 个月商贷总还款： \[商贷总还款 = 2370399元\] 我们得到总还款数： \[总还款 = 1850871 + 2370399 = 4221270 元\] 结果分析 从上面的计算结果来看，我们购买房龄为 10 年的二手房，加入总价为 400 万元，则选择组合贷可以节省 180900 元。 数据分析 上面已经给出了等额本息的计算方法。所以接下来进行控制变量，我们让贷款年限映射到正实数区间，让其投影在 5 年与 30 年之间。保证贷款金额为 400 万。然后我们来计算纯商贷和使用组合贷的数据。蓝色线代表使用纯商贷模式，红色线代表使用组合贷模式。 由图一可以看出，还款年份数越多，其所需还款金额越多，也就意味着利息越高。而红（组合贷）与蓝（纯商贷）的差距也越来越大。并且由右图可知，当还款年份数越多，组合贷的优势愈加明显。 总结 接下来我们来总结一下买房贷款的最大化利益策略： 所以贷款买房尽量可以使用公积金贷款。可贷最大公积金额度需要我们以及我们的配偶具有住房公积金余额 12500 元、补充公积金余额 5000 元。 根据最大贷款额原则（之后会讲到，结论是“首套房付最少的首付，用最大的杠杆贷最多的款，选择 30 年等额本息法，拒不提前还款”策略可达最大收益），当我们将还款时间设置为 30 年的上限阈值，在公积金贷款中也可以获得最大化的成本节约。当然，这就要求我们购买新房和房龄小的二手房。 如果你有任何问题以及更好的建议，可以在下方评论区留言。 相关数据分析代码 以下代码由我个人编写，可在 Jupyter Notebook 环境下直接运行。 """等额本息算法描述""" import numpy as np import math # 等额本息算法 def averageCapitalPlusInterest(principal, anualInterestRate, month): """ principal 表示贷款总额, anualInterestRate 表示年利率, month 表示房贷月份 """ # 计算每月应还款金额 monthlyPayment = np.around(principal * averageCapitalPlusInterestRate(month, monthlyInterestRate(anualInterestRate)), 2) # 还款总额 totalPayment = np.around(monthlyPayment * month, 2) return totalPayment # 计算每月利率 def monthlyInterestRate(anualInterestRate): s = anualInterestRate / 12 return s # 计算比例系数 def averageCapitalPlusInterestRate(month, monthlyInterestRate): R = monthlyInterestRate N = month I = R * math.pow(1 + R, N) / (math.pow(1 + R, N) - 1) return I """贷款数据模拟""" # 全商贷 r = 0.0465 ms = [12 * mi for mi in range(6, 31)] t = 4000000 res = [] for m in ms: res.append(averageCapitalPlusInterest(t, r, m)) res = [np.around(x / 10000, 2) for x in res] # 组合贷 r1 = 0.0465 r2 = 0.0375 t2 = 1200000 t1 = t - t2 rest = [] for m in ms: rest.append(averageCapitalPlusInterest(t1, r1, m) + averageCapitalPlusInterest(t2, r2, m)) rest = [np.around(x / 10000, 2) for x in rest] """做图""" import matplotlib.pyplot as plt year = [m // 12 for m in ms] plt.subplot(221) plt.plot(year, res) plt.plot(year, rest, 'r') plt.xlabel("Loan Time - Year") plt.ylabel("Repayment Amount - RMB") plt.subplot(222) detal = [] for i in range(len(res)): detal.append(res[i] - rest[i]) rects = plt.bar(year, detal) plt.xlabel("Loan Time - Year") plt.ylabel("Savings - RMB") for rect in rects: height = np.around(rect.get_height(), 1) plt.text(rect.get_x() + rect.get_width() / 2, height+1, str(height), ha="center", va="bottom")]]></summary></entry></feed>
+</ol>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="CocoaPods 历险记" /><category term="Ruby" /><summary type="html"><![CDATA[引子 在上文 CocoaPods 命令解析 中，我们通过对 CLAide 的源码分析，了解了 CocoaPods 是如何处理 pod 命令，多级命令又是如何组织和嵌套的，并解释了命令行输出所代表的含义。今天我们开始学习 Podfile 。 大多 iOS 工程师最先接触到的 CocoaPods 概念应该是 Podfile，而 Podfile 属于 cocoapods-core（以下简称 Core） 的两大概念之一。另外一个则是 Podspec (用于描述 Pod Library 的配置文件)，只有当你需要开发 Pod 组件的时候才会接触。 在介绍 Podfile 的内容结构之前，必须要谈谈 Xcode 的工程结构。 Xcode 工程结构 我们先来看一个极简 Podfile 声明： target 'Demo' do pod 'Alamofire', :path =&gt; './Alamofire' end 它编译后的工程目录如下： 如你所见 Podfile 的配置是围绕 Xcode 的这些工程结构：**Workspace、Project、Target 及 Build Setting **来展开的。作为包管理工具 CocoaPods 将所管理的 Pods 依赖库组装成一个个 Target，统一放入 Pods project 中的 Demo target，并自动配置好 Target 间的依赖关系。 之后将 Example 主工程和 Pods 工程一起打包到新建的 Example.workspace，配好主工程与 Pods 工程之间的依赖，完成最终转换。 接下来，我们来聊一聊这些 Xcode 结构： Target - 最小可编译单元 A target specifies a product to build and contains the instructions for building the product from a set of files in a project or workspace. 首先是 Target，它作为工程中最小的可编译单元，根据 ****Build Phases** 和 **Build Settings** 将源码作为输入，经编译后输出结果产物**。其输出结果可以是链接库、可执行文件或者资源包等，具体细节如下： Build Setting：比如指定使用的编译器，目标平台、编译参数、头文件搜索路径等； Build 时的前置依赖、执行的脚本文件； Build 生成目标的签名、Capabilities 等属性； Input：哪些源码或者资源文件会被编译打包； Output：哪些静态库、动态库会被链接； Project - Targets 的载体 An Xcode project is a repository for all the files, resources, and information required to build one or more software products. Project 就是一个独立的 Xcode 工程，作为一个或多个 Targets 的资源管理器，本身无法被编译。Project 所管理的资源都来自它所包含的 Targets。特点如下： 至少包含一个或多个可编译的 Target； 为所包含的 Targets 定义了一份默认编译选项，如果 Target 有自己的配置，则会覆盖 Project 的预设值； 能将其他 Project 作为依赖嵌入其中； 下图为 Project 与所包含对 Targets 的关系 Workspace - 容器 A workspace is an Xcode document that groups projects 作为纯粹的项目容器，Workspace 不参与任何编译链接过程，仅用于管理同层级的 Project，其特点： Workspace 可以包含多个 Projects； 同一个 Workspace 中的 Proejct 文件对于其他 Project 是默认可见的，这些 Projcts 会共享 workspace build directory ； 一个 Xcode Project 可以被包含在多个不同的 Workspace 中，因为每个 Project 都有独立的 Identity，默认是 Project Name； Scheme - 描述 Build 过程 An Xcode scheme defines a collection of targets to build, a configuration to use when building, and a collection of tests to execute. Scheme 是对于整个 Build 过程的一个抽象，它描述了 Xcode 应该使用哪种 Build Configurations 、执行什么任务、环境参数等来构建我们所需的 Target。 Scheme 中预设了六个主要过程： Build、Run、Test、Profile、Analyze、Archive。包括了我们对 Target 的所有操作，每一个过程都可以单独配置。 CocoaPods-Core The CocoaPods-Core gem provides support to work with the models of CocoaPods, for example the Podspecs or the Podfile. CocoaPods-Core 用于 CocoaPods 中配置文件的解析，包括 Podfile、Podspec 以及解析后的依赖锁存文件，如 Podfile.lock 等。 CocoaPods-Core 的文件构成 照例，我们先通过入口文件 lib/cocoapods-core.rb 来一窥 Core 项目的主要文件： module Pod require 'cocoapods-core/gem_version' class PlainInformative &lt; StandardError; end class Informative &lt; PlainInformative; end require 'pathname' require 'cocoapods-core/vendor' # 用于存储 PodSpec 中的版本号 autoload :Version, 'cocoapods-core/version' # pod 的版本限制 autoload :Requirement, 'cocoapods-core/requirement' # 配置 Podfile 或 PodSpec 中的 pod 依赖 autoload :Dependency, 'cocoapods-core/dependency' # 获取 Github 仓库信息 autoload :GitHub, 'cocoapods-core/github' # 处理 HTTP 请求 autoload :HTTP, 'cocoapods-core/http' # 记录最终 pod 的依赖信息 autoload :Lockfile, 'cocoapods-core/lockfile' # 记录 SDK 的名称和 target 版本 autoload :Platform, 'cocoapods-core/platform' # 对应 Podfile 文件的 class autoload :Podfile, 'cocoapods-core/podfile' # 管理 PodSpec 的集合 autoload :Source, 'cocoapods-core/source' # 管理基于 CDN 来源的 PodSpec 集合 autoload :CDNSource, 'cocoapods-core/cdn_source' # 管理基于 Trunk 来源的 PodSpec 集合 autoload :TrunkSource, 'cocoapods-core/trunk_source' # 对应 PodSpec 文件的 class autoload :Specification, 'cocoapods-core/specification' # 将 pod 信息转为 .yml 文件，用于 lockfile 的序列化 autoload :YAMLHelper, 'cocoapods-core/yaml_helper' # 记录 pod 依赖类型，是静态库/动态库 autoload :BuildType, 'cocoapods-core/build_type' ... Spec = Specification end 将这些 Model 类按照对应的依赖关系进行划分，层级如下： Podfile 的主要数据结构 先来了解 Podfile 的主要数据结构 Specification The Specification provides a DSL to describe a Pod. A pod is defined as a library originating from a source. A specification can support detailed attributes for modules of code  through subspecs. Specification 即存储 PodSpec 的内容，是用于描述一个 Pod 库的源代码和资源将如何被打包编译成链接库或 framework，后续将会介绍更多的细节。 TargetDefinition The TargetDefinition stores the information of a CocoaPods static library. The target definition can be linked with one or more targets of the user project. TargetDefinition 是一个多叉树结构，每个节点记录着 Podfile 中定义的 Pod 的 Source 来源、Build Setting、Pod 子依赖等。该树的根节点指向 Podfile，而 Podfile 中的 root_target_definitions 则记录着所有的 TargetDefinition 的根节点，正常情况下该 list 中只有一个 root 即 **Pods.project**。 为了便于阅读，简化了大量的 DSL 配置相关的方法和属性并对代码顺序做了调整，大致结构如下： module Pod class Podfile class TargetDefinition # 父节点: TargetDefinition 或者 Podfile attr_reader :parent # 子节点: TargetDefinition attr_reader :children # 记录 tareget 的配置信息 attr_accessor :internal_hash def root? parent.is_a?(Podfile) || parent.nil? end def root if root? self else parent.root end end def podfile root.parent end # ... end end 对应上一节 Xcode 工程结构中的 Podfile 关系如下： CocoaPods 正是巧妙利用了 Xcode 工程结构的特点，引入  Pods.project 这一中间层，将主工程的 Pods 依赖全部转接到 Pods.project 上，最后再将 Pods.project 作为主项目的依赖。尽管这么做也受到了一些质疑和诟病（所谓的侵入性太强），但笔者的观点是，正得益于 Pods.project 这一设计隔绝了第三方依赖库对于主项目的频繁更改，也便于后续的管理和更新，体现了软件工程中的开放-关闭原则。 比如，在 Pod 1.7.0 版本中支持的 Multiple Xcodeproj Generation 就是解决随着项目的迭代而日益增大的 Pods project 的问题。试想当你的项目中存在上百个依赖库，每个依赖库的变更都会影响到你的主工程，这将是非常可怕的问题。 Podfile The Podfile is a specification that describes the dependencies of the targets of one or more Xcode projects. Podfile 是用于描述一个或多个 Xcode Project 中各个 Targets 之间的依赖关系。 这些 Targets 的依赖关系对应的就是 TargetDefinition 树中的各子节点的层级关系。如前面所说，有了 Podfile 这个根节点的指向，仅需对依赖树进行遍历，就能轻松获取完整的依赖关系。 有了这层依赖树，对于某个 Pod 库的更新即是对树节点的更新，便可轻松的分析出此次更新涉及的影响。 简化调整后的 Podfile 代码如下： require 'cocoapods-core/podfile/dsl' require 'cocoapods-core/podfile/target_definition' module Pod class Podfile include Pod::Podfile::DSL # podfile 路径 attr_accessor :defined_in_file # 所有的 TargetDefinition 的根节点, 正常只有一个，即 Pods.project target attr_accessor :root_target_definitions # 记录 Pods.project 项目的配置信息 attr_accessor :internal_hash # 当前 DSL 解析使用的 TargetDefinition attr_accessor :current_target_definition # ... end end 直接看 dsl.rb，该文件内部定义了 Podfile DSL 支持的所有方法。通过 include 的使用将 Pod::Podfile::DSL 模块 Mix-in 后插入到 Podfile 类中。想了解更多 Mix-in 特性，移步 Ruby 特性之 Mix-in。 Lockfile The Lockfile stores information about the pods that were installed by  CocoaPods. Lockfile，顾名思义是用于记录最后一次 CocoaPods 所安装的 Pod 依赖库版本的信息快照。也就是生成的 **Podfile.lock。** 在 pod install 过程，Podfile 会结合它来确认最终所安装的 Pod 版本，固定 Pod 依赖库版本防止其自动更新。Lockfile 也作为 Pods 状态清单 (mainfest)，用于记录安装过程的中哪些 Pod 需要被删除或安装或更新等。 以开头的 Podfile 经 pod install 所生成的 Podfile.lock 为例： PODS: - Alamofire (4.6.0) DEPENDENCIES: - Alamofire (from `./Alamofire`) EXTERNAL SOURCES: Alamofire: :path: "./Alamofire" SPEC CHECKSUMS: Alamofire: 0dda98a0ed7eec4bdcd5fe3cdd35fcd2b3022825 PODFILE CHECKSUM: da12cc12a30cfb48ebc5d14e8f51737ab65e8241 COCOAPODS: 1.10.0.beta.2 我们来分析一下，通过该 Lockfile 能够获取哪些信息： Key 含义 PODS 记录所有 Pod 库的具体安装版本号 DEPENDENCIES 记录各 Pod 库之间的相互依赖关系，由于这里只有 Alamofire 且它无其他依赖，暂时无关看出区别 EXTERNAL SOURCES 记录部分通过外部源的 Pod 库（Git 引入、Path 引入） SPEC CHECKSUMS 记录当前各 Pod 库的 Podspec 文件 Hash 值，其实就是文件的 md5 PODFILE CHECKSUM 记录 Podfile 文件的 Hash 值，同样是 md5，确认是否有变更 COCOAPODS 记录上次所使用的 CocoaPods 版本 Podfile 内容加载 Podfile 文件类型 你可以在 CocoaPods 的 /lib/cocoapods/config.rb 找到 Podfile 所支持的文件类型： PODFILE_NAMES = [ 'CocoaPods.podfile.yaml', 'CocoaPods.podfile', 'Podfile', 'Podfile.rb', ].freeze CocoaPods 按照上述命名优先级来查找工程目录下所对应的 Podfile 文件。当发现目录中存在 CocoaPods.podfile.yaml 文件时会优先加载。很多同学可能只知道到 Podfile 支持 Ruby 的文件格式，而不了解它还支持了 YAML 格式。YAML 是 YAML Ain't Markup Language 的缩写，其 官方定义： YAML is a human friendly data serialization standard for all programming languages. 它是一种面向工程师友好的序列化语言。我们的 Lockfile 文件就是以 YAML 格式写入 Podfile.lock 中的。 Podfile 文件读取 回到 lib/cocoapods-core/podfile.rb 来看读取方法： module Pod class Podfile include Pod::Podfile::DSL def self.from_file(path) path = Pathname.new(path) unless path.exist? raise Informative, "No Podfile exists at path `#{path}`." end # 这里我们可以看出，Podfile 目前已经支持了结尾是 .podfile 和 .rb 后缀的文件名 # 其实是为了改善很多编译器使用文件后缀来确认 filetype，比如 vim # 相比与 Podfile 这个文件名要更加的友好 case path.extname when '', '.podfile', '.rb' Podfile.from_ruby(path) when '.yaml' # 现在也支持了 .yaml 格式 Podfile.from_yaml(path) else raise Informative, "Unsupported Podfile format `#{path}`." end end end from_file 在 pod install 命令执行后的 verify_podfile_exists! 中被调用的： def verify_podfile_exists! unless config.podfile raise Informative, "No `Podfile' found in the project directory." end end 而 Podfile 文件的读取就是 config.podfile  里触发的，代码在 CocoaPods 的 config.rb 文件中： def podfile_path_in_dir(dir) PODFILE_NAMES.each do |filename| candidate = dir + filename if candidate.file? return candidate end end nil end def podfile_path @podfile_path ||= podfile_path_in_dir(installation_root) end def podfile @podfile ||= Podfile.from_file(podfile_path) if podfile_path end 这里的方法 podfile 和 podfile_path 都是 lazy 加载的。最后 Core 的 from_file 将依据目录下的 Podfile 文件类型选择调用 from_yaml 或者 from_ruby。 从 Pod::Command::Install 命令到 Podfile 文件加载的调用栈如下： Podfile From Ruby 解析 当我们通过 pod init 来初始化 CocoaPods 项目时，默认生成的 Podfile 名称就是 Podfile，那就从 Podfile.from_ruby 开始。 def self.from_ruby(path, contents = nil) # ① contents ||= File.open(path, 'r:utf-8', &amp;:read) # 兼容 1.9 版本的 Rubinius 中的编码问题 if contents.respond_to?(:encoding) &amp;&amp; contents.encoding.name != 'UTF-8' contents.encode!('UTF-8') end # 对 Podfile 中不规范的单引号或双引号进行检查，并进行自动修正，及抛出错误 if contents.tr!('“”‘’‛', %(""''')) CoreUI.warn "..." end # ② podfile = Podfile.new(path) do begin eval(contents, nil, path.to_s) rescue Exception =&gt; e message = "Invalid `#{path.basename}` file: #{e.message}" raise DSLError.new(message, path, e, contents) end end podfile end ① 是对 Podfile 内容的读取和编码，同时对可能出现的单引号和双引号的匹配问题进行了修正。② 以 path 和 block 为入参进行 podfile 类的初始化并将其放回，保存在全局的 config.podfile 中。 Tips: 如果要在 Ruby 对象的初始化中传入参数，需要重载 Object 的 initialize 方法，这里的 Podfile.new(…) 本质上是 initialize 的方法调用。 initialize 方法所传入的尾随闭包 block 的核心在于内部的 eval 函数（在 CocoaPods 核心组件 中有提到）： eval(contents, nil, path.to_s) 它将 Podfile 中的文本内容转化为方法执行，也就是说里面的参数是一段 Ruby 的代码字符串，通过 eval 方法可以直接执行。继续看 Podfile 的 initialize 方法： def initialize(defined_in_file = nil, internal_hash = {}, &amp;block) self.defined_in_file = defined_in_file @internal_hash = internal_hash if block default_target_def = TargetDefinition.new('Pods', self) default_target_def.abstract = true @root_target_definitions = [default_target_def] @current_target_definition = default_target_def instance_eval(&amp;block) else @root_target_definitions = [] end end 它定义了三个参数： 参数 定义 defined_in_file Podfile 文件路径 internal_hash 通过 yaml 序列化得到的 Podfile 配置信息，保存在 internal_hash 中 block 用于映射 Podfile 的 DSL 配置 需要注意的是，通过 from_ruby 初始化的 Podfile 只传入了参数 1 和 3，参数 2 internal_hash 则是提供给 from_yaml 的。 当 block 存在，会初始化名为 Pods 的 TargetDefinition 对象，用于保存 Pods project 的相关信息和 Pod 依赖。然后调用 instance_eval 执行传入的 block，将 Podfile 的 DSL 内容转换成对应的方法和参数，最终将参数存入 internal_hash 和对应的 target_definitions 中。 Tips: 在 Ruby 中存在两种不同的方式来执行代码块 block，分别是 instance_eval 和 class_eval。 class_eval 的执行上下文与调用类相关，调用者是类名或者模块名，而 instance_eval 的调用者可以是类的实例或者类本身。细节看 StackoverFlow。 Podfile From YAML 解析 YAML 格式的 Podfile 加载需要借助 YAMLHelper 类来完成，YAMLHelper 则是基于 yaml 的简单封装。 def self.from_yaml(path) string = File.open(path, 'r:utf-8', &amp;:read) # 为了解决 Rubinius incomplete encoding in 1.9 mode # https://github.com/rubinius/rubinius/issues/1539 if string.respond_to?(:encoding) &amp;&amp; string.encoding.name != 'UTF-8' string.encode!('UTF-8') end hash = YAMLHelper.load_string(string) from_hash(hash, path) end def self.from_hash(hash, path = nil) internal_hash = hash.dup target_definitions = internal_hash.delete('target_definitions') || [] podfile = Podfile.new(path, internal_hash) target_definitions.each do |definition_hash| definition = TargetDefinition.from_hash(definition_hash, podfile) podfile.root_target_definitions &lt;&lt; definition end podfile end 通过 from_yaml 将文件内容转成 Ruby hash 后转入 from_hash 方法。 区别于 from_ruby，这里调用的 initialize 将读取的 hash 直接存入 internal_hash，然后利用 TargetDefinition.from_hash 来完成的 hash 内容到 targets 的转换，因此，这里无需传入 block 进行 DSL 解析和方法转换。 Podfile 内容解析 前面提到 Podfile 的内容最终保存在 internal_hash 和 target_definitions 中，本质上都是使用了 hash 来保存数据。由于 YAML 文件格式的 Podfile 加载后就是 hash 对象，无需过多加工。唯一需要处理的是递归调用 TargetDefinition 的 from_hash 方法来解析 target 子节点的数据。 因此，接下来的内容解析主要针对 Ruby 文件格式的 DSL 解析，我们以 pod 方法为例： target 'Example' do pod 'Alamofire' end 当解析到 pod 'Alamofire' 时，会先通过 eval(contents, nil, path.to_s 将其转换为 dsl.rb 中的方法： def pod(name = nil, *requirements) unless name raise StandardError, 'A dependency requires a name.' end current_target_definition.store_pod(name, *requirements) end name 为 Alamofire，由于我们没有指定对应的 Alamofire 版本，默认会使用最新版本。requirements  是控制 该 pod 来源获取或者 pod target 的编译选项等，例如： pod 'Alamofire', '0.9' pod 'Alamofire', :modular_headers =&gt; true pod 'Alamofire', :configurations =&gt; ['Debug', 'Beta'] pod 'Alamofire', :source =&gt; 'https://github.com/CocoaPods/Specs.git' pod 'Alamofire', :subspecs =&gt; ['Attribute', 'QuerySet'] pod 'Alamofire', :testspecs =&gt; ['UnitTests', 'SomeOtherTests'] pod 'Alamofire', :path =&gt; '~/Documents/AFNetworking' pod 'Alamofire', :podspec =&gt; 'https://example.com/Alamofire.podspec' pod 'Alamofire', :git =&gt; 'https://github.com/looseyi/Alamofire.git', :tag =&gt; '0.7.0' Tips：requirements 最终是以 Gem::Requirement 对象来保存的。关于 pod 详细说明请移步：Podfile 手册。 对 name 进行校验后，直接转入 current_target_definition 毕竟 Pod 库都是存在 Pods.project 之下： def store_pod(name, *requirements) return if parse_subspecs(name, requirements) # This parse method must be called first parse_inhibit_warnings(name, requirements) parse_modular_headers(name, requirements) parse_configuration_whitelist(name, requirements) parse_project_name(name, requirements) if requirements &amp;&amp; !requirements.empty? pod = { name =&gt; requirements } else pod = name end get_hash_value('dependencies', []) &lt;&lt; pod nil end def get_hash_value(key, base_value = nil) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = base_value if internal_hash[key].nil? internal_hash[key] end def set_hash_value(key, value) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = value end 经过一系列检查之后，调用 get_hash_value 获取 internal_hash 的 dependencies，并将 name 和 requirements 选项存入。 这里的 dependencies key 是定义在 TargetDefinition 文件的 **HASH_KEYS**，表示 Core 所支持的配置参数: HASH_KEYS = %w( name platform podspecs exclusive link_with link_with_first_target inhibit_warnings use_modular_headers user_project_path build_configurations project_names dependencies script_phases children configuration_pod_whitelist uses_frameworks swift_version_requirements inheritance abstract swift_version ).freeze Tips：freeze 表示该数组不可修改。另外，%w 用于表示其中元素被单引号括起的数组。 %W(#{foo} Bar Bar\ with\ space) =&gt; [“Foo”, “Bar”, “Bar with space”] 对应的还有 %W 表示其中元素被双引号括起的数组。 整个映射过程如下： 精细化的 Podfile 配置 最后一节让我们来展示一下 💪，看看 Podfile 所谓的 targets 之间的依赖关系可以玩出什么花来 😂。 Target 嵌套 最简单的 Podfile 就是文章开头所展示的，不过在 Podfile 中还可以对 Target 进行嵌套使用。假设在我们的主工程同时维护了三个项目，它们都依赖了 Alamofire，通过俄罗斯套娃就能轻松满足条件： target 'Demo1' do pod 'Alamofire' target 'Demo2' do target 'Demo3' do end end end 编译后的 Pods.project 项目结构如下： 我们知道，CocoaPods 在 Pods.project 中为每个在 Podfile 中声明的 Target 生成一个与之对应的专属 Target 来集成它的 Pod 依赖。对于有依赖关系的 Target 其生成的专属 Target 名称则会按照依赖关系叠加来命名，如  target Demo3 的专属 Target 名称为 Pods-Demo1-Demo2-Demo3。安装完成后主项目将会引入该专属 Target 来完成依赖关联，如 Demo3： 关于 Target 嵌套，一个父节点是可以有多个子节点的： target 'Demo1' do pod 'Alamofire' target 'Demo2' do pod 'RxSwift' end target 'Demo3' do pod 'SwiftyJSON' end end Abstract Target 上面例子中，由于 Demo1 与 Demo2 都需要依赖 Alamofire，我们通过 Target 嵌套让 Demo2 来继承 Demo1 的 Pods 库依赖。这么做可能会有一个限制，就是当 Demo1 的 Pod 依赖并非 Demo2 所需要的时候，就会有依赖冗余。此时就需要 Abstract Target 登场了。例如： abstract_target 'Networking' do pod 'Alamofire' target 'Demo1' do pod 'RxSwift' end target 'Demo2' do pod 'ReactCocoa' end target 'Demo3' do end end 将网络请求的 pod 依赖抽象到 Networking target 中，这样就能避免 Demo2 对 RxSwift 的依赖。这种方式配置所生成的 Pods.project 并不会存在名称为 Networking 的 Target，它仅会在主工程的专属 Target 中留下印记： 总结 本文结合 Xcode 工程结构来展开 CocoaPods-Core 的 Podfile 之旅，主要感受如下： 再一次感受了 Ruby 语言的动态之美，给我一个字符串，还你一个未知世界； 结合 Xcode 工程结构更好的理解了 Podfile 的设计初衷，基础知识很重要； 所谓“算法无用论”这种事情，在计算机的世界是不存在的，没有好的数据结构知识如何更好的抽象； 了解 Podfile 的 DSL 是如何映射到内存中，又是如何来存储每个关键数据的 知识点问题梳理 这里罗列了四个问题用来考察你是否已经掌握了这篇文章，如果没有建议你加入**收藏 **再次阅读： 说说 TargetDefinition 的数据结构 ？ 说说 TargetDefinition 与 Xcode Project 的关系 ？ Podfile 的文件格式有几种，分别是如何加载 ？ Lockfile 和 Podfile 的关系]]></summary></entry></feed>

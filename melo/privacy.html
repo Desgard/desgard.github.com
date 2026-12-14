@@ -299,13 +299,23 @@
 
 <h2 id="zh">中文</h2>
 
-<p>生效日期：2026 年 12 月 13 日</p>
+<p>生效日期：2026 年 12 月 14 日</p>
 
 <h3 id="我们收集什么">我们收集什么</h3>
 
-<p>Melo 是一款胶片风格相机。App 的拍摄和修图功能不收集、不上传任何个人数据，没有账号、广告或第三方统计工具。</p>
+<p>Melo 是一款胶片风格相机，没有账号，也没有广告。为了发现崩溃、了解 App 的使用情况，Melo 使用 Google 的 Firebase Crashlytics 和 Google Analytics 自动收集“崩溃报告与使用统计”一节列出的信息。照片内容、文件名、照片里的位置和你的身份信息不会上传。</p>
 
-<p>唯一的例外是 <strong>TestFlight 测试版中的反馈功能</strong>：当你打开反馈页、发送反馈或使用“扩写”时，下文列出的内容会离开你的设备。</p>
+<p>另外，TestFlight 测试版带有反馈功能：当你打开反馈页、发送反馈或使用“扩写”时，“测试版中的反馈功能”及之后几节列出的内容也会离开你的设备。</p>
+
+<h3 id="崩溃报告与使用统计">崩溃报告与使用统计</h3>
+
+<ul>
+  <li>崩溃报告（Firebase Crashlytics）：崩溃时的调用栈和时间，App 版本、iOS 版本、机型、剩余内存和存储空间等设备状态，以及随机生成的安装标识。</li>
+  <li>使用统计（Google Analytics）：首次打开、启动、使用时长、页面浏览、App 更新等自动记录的事件，App 版本、iOS 版本、机型、语言，以及随机生成的应用实例标识。Google 会根据 IP 地址推断大致地区。</li>
+  <li>不收集广告标识符（IDFA）和供应商标识符（IDFV），不用于广告，不跨 App 追踪你，也不添加自定义事件。</li>
+</ul>
+
+<p>这些数据发送给 Google 处理，适用 Google 的隐私政策（<a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a>）。崩溃报告保留 90 天；使用统计中与标识关联的数据最长保留 14 个月。</p>
 
 <h3 id="相机与相册权限">相机与相册权限</h3>
 
@@ -321,7 +331,7 @@
 
 <h3 id="测试版中的反馈功能">测试版中的反馈功能</h3>
 
-<p>反馈入口<strong>只存在于 TestFlight 测试版</strong>。点击后，Melo 在 App 内浏览器中打开<a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">反馈页</a>。不使用这个功能，就不会向我们发送下列内容。</p>
+<p>反馈入口<strong>只存在于 TestFlight 测试版</strong>。点击后，Melo 在 App 内浏览器中打开<a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">反馈页</a>。不使用这个功能，就不会为反馈向我们发送下列内容。</p>
 
 <p><strong>收集哪些内容</strong></p>
 
@@ -358,7 +368,7 @@
 
 <h3 id="外部链接与本网页">外部链接与本网页</h3>
 
-<p>App 内的作者主页、社交账号和数据来源等链接会在浏览器或对应的 App 中打开，适用对方的隐私政策。你正在阅读的这个博客网页使用 Google Analytics 统计访问情况，与 Melo App 无关。</p>
+<p>App 内的作者主页、社交账号和数据来源等链接会在浏览器或对应的 App 中打开，适用对方的隐私政策。你正在阅读的这个博客网页使用 Google Analytics 统计访问情况，与 Melo App 内的统计是两回事。</p>
 
 <h3 id="政策更新">政策更新</h3>
 
@@ -370,13 +380,23 @@
 
 <h2 id="en">English</h2>
 
-<p>Effective December 13, 2026</p>
+<p>Effective December 14, 2026</p>
 
 <h3 id="what-we-collect">What we collect</h3>
 
-<p>Melo is a film-style camera. Its shooting and editing features do not collect or upload any personal data, and there are no accounts, ads or third-party analytics.</p>
+<p>Melo is a film-style camera with no accounts and no ads. To find crashes and understand how the app is used, Melo uses Google’s Firebase Crashlytics and Google Analytics, which automatically collect what is listed under “Crash reports and usage statistics”. Your photos, their file names, the locations stored in them and your identity are not uploaded.</p>
 
-<p>The one exception is the <strong>feedback feature in the TestFlight beta</strong>: when you open the feedback page, send feedback or use “expand”, the items listed below leave your device.</p>
+<p>The TestFlight beta also has a feedback feature: when you open the feedback page, send feedback or use “expand”, the items listed in the feedback sections leave your device too.</p>
+
+<h3 id="crash-reports-and-usage-statistics">Crash reports and usage statistics</h3>
+
+<ul>
+  <li>Crash reports (Firebase Crashlytics): the stack trace and time of a crash; app version, iOS version, device model and device state such as free memory and storage; and a randomly generated installation identifier.</li>
+  <li>Usage statistics (Google Analytics): automatically recorded events such as first open, app launch, time in use, screen views and app updates; app version, iOS version, device model and language; and a randomly generated app instance identifier. Google infers an approximate region from your IP address.</li>
+  <li>No advertising identifier (IDFA) or vendor identifier (IDFV) is collected. Nothing is used for advertising or to track you across apps, and no custom events are added.</li>
+</ul>
+
+<p>The data is sent to Google and handled under Google’s privacy policy (<a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a>). Crash reports are kept for 90 days; usage data tied to an identifier is kept for up to 14 months.</p>
 
 <h3 id="camera-and-photo-library">Camera and photo library</h3>
 
@@ -392,7 +412,7 @@
 
 <h3 id="feedback-in-the-beta">Feedback in the beta</h3>
 
-<p>The feedback entry exists <strong>only in the TestFlight beta</strong>. Tapping it opens a <a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">web page</a> (currently in Chinese) in an in-app browser. If you do not use it, none of the items below are sent to us.</p>
+<p>The feedback entry exists <strong>only in the TestFlight beta</strong>. Tapping it opens a <a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">web page</a> (currently in Chinese) in an in-app browser. If you do not use it, none of the items below are sent to us as feedback.</p>
 
 <p><strong>What is collected</strong></p>
 
@@ -429,7 +449,7 @@
 
 <h3 id="external-links-and-this-web-page">External links and this web page</h3>
 
-<p>Links in the app to the author’s pages, social accounts and data sources open in your browser or the matching app, under their own privacy policies. The blog page you are reading uses Google Analytics to measure visits; this is separate from the Melo app.</p>
+<p>Links in the app to the author’s pages, social accounts and data sources open in your browser or the matching app, under their own privacy policies. The blog page you are reading uses Google Analytics to measure visits; this is separate from the statistics in the Melo app.</p>
 
 <h3 id="changes">Changes</h3>
 
@@ -441,13 +461,23 @@
 
 <h2 id="ja">日本語</h2>
 
-<p>施行日：2026年12月13日</p>
+<p>施行日：2026年12月14日</p>
 
 <h3 id="収集する情報">収集する情報</h3>
 
-<p>Meloはフィルム風のカメラアプリです。撮影と編集の機能では、個人データの収集も送信も行いません。アカウント、広告、第三者の解析ツールはありません。</p>
+<p>Meloはフィルム風のカメラアプリです。アカウントも広告もありません。クラッシュの発見とアプリの利用状況の把握のため、Google の Firebase Crashlytics と Google Analytics を使い、「クラッシュレポートと利用統計」に記載の情報を自動的に収集します。写真の内容、ファイル名、写真に含まれる位置情報、あなたの身元情報はアップロードしません。</p>
 
-<p>唯一の例外は <strong>TestFlightベータ版のフィードバック機能</strong>です。フィードバックページを開くとき、送信するとき、「拡張（扩写）」を使うときに、以下の情報が端末の外に送られます。</p>
+<p>また、TestFlightベータ版にはフィードバック機能があります。フィードバックページを開くとき、送信するとき、「拡張（扩写）」を使うときには、フィードバックに関する各項目に記載の情報も端末の外に送られます。</p>
+
+<h3 id="クラッシュレポートと利用統計">クラッシュレポートと利用統計</h3>
+
+<ul>
+  <li>クラッシュレポート（Firebase Crashlytics）：クラッシュ時のスタックトレースと日時、アプリのバージョン、iOSのバージョン、機種、空きメモリや空き容量などの端末の状態、ランダムに生成されるインストール識別子。</li>
+  <li>利用統計（Google Analytics）：初回起動、起動、利用時間、画面の表示、アプリの更新など自動で記録されるイベント、アプリのバージョン、iOSのバージョン、機種、言語、ランダムに生成されるアプリインスタンス識別子。GoogleはIPアドレスからおおよその地域を推定します。</li>
+  <li>広告識別子（IDFA）とベンダー識別子（IDFV）は収集しません。広告やアプリ間のトラッキングには使わず、独自のイベントも追加しません。</li>
+</ul>
+
+<p>これらのデータは Google に送られ、Google のプライバシーポリシー（<a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a>）に従って処理されます。クラッシュレポートは90日間、識別子に紐づく利用データは最長14か月保存されます。</p>
 
 <h3 id="カメラと写真ライブラリ">カメラと写真ライブラリ</h3>
 
@@ -463,7 +493,7 @@
 
 <h3 id="ベータ版のフィードバック機能">ベータ版のフィードバック機能</h3>
 
-<p>フィードバックの入り口は <strong>TestFlightベータ版にのみ</strong>あります。タップすると、アプリ内ブラウザで<a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">フィードバックページ</a>（現在は中国語）が開きます。この機能を使わなければ、以下の情報が当方に送られることはありません。</p>
+<p>フィードバックの入り口は <strong>TestFlightベータ版にのみ</strong>あります。タップすると、アプリ内ブラウザで<a href="https://gg-photoplan.gg-photoplan-cloud.workers.dev/feedback/melo">フィードバックページ</a>（現在は中国語）が開きます。この機能を使わなければ、以下の情報がフィードバックとして当方に送られることはありません。</p>
 
 <p><strong>収集する内容</strong></p>
 
@@ -500,7 +530,7 @@
 
 <h3 id="外部リンクとこのwebページ">外部リンクとこのWebページ</h3>
 
-<p>アプリ内の作者ページ、SNS、データの出典などのリンクはブラウザや対応するアプリで開き、それぞれのプライバシーポリシーが適用されます。いまご覧のブログページはアクセス解析にGoogle Analyticsを使用しています。これはMeloアプリとは別のものです。</p>
+<p>アプリ内の作者ページ、SNS、データの出典などのリンクはブラウザや対応するアプリで開き、それぞれのプライバシーポリシーが適用されます。いまご覧のブログページはアクセス解析にGoogle Analyticsを使用しています。これはMeloアプリ内の統計とは別のものです。</p>
 
 <h3 id="変更について">変更について</h3>
 

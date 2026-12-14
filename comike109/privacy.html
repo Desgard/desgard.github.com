@@ -303,11 +303,11 @@
 
 <h3 id="概要">概要</h3>
 
-<p>コ咪ケ109 是 Comic Market 109 的非官方展台与 Cosplay 指南。应用没有账号、广告和内购，不会要求你填写姓名、邮箱或电话，不读取通讯录、相册或精确位置。应用使用 Google Firebase 收集匿名的崩溃报告和使用统计。</p>
+<p>コ咪ケ109 是 Comic Market 109 的非官方展台与 Cosplay 指南。应用没有账号、广告和内购，不会要求你填写姓名、邮箱或电话，不读取通讯录、相册或精确位置。应用使用 Google Firebase 收集匿名的崩溃报告和使用统计。从 1.6.0 (build 2) 起，默认不采集，只有在你同意后才开始收集；更早的版本会自动收集。</p>
 
-<h3 id="自动收集的数据">自动收集的数据</h3>
+<h3 id="收集的数据">收集的数据</h3>
 
-<p>应用通过 Google Firebase 的 Crashlytics 和 Google Analytics 收集以下数据。收集在应用启动后自动进行。</p>
+<p>在收集开启时，应用通过 Google Firebase 的 Crashlytics 和 Google Analytics 收集以下数据。是否开启取决于版本和你的选择，见下文「开启、关闭与删除数据」。</p>
 
 <ul>
   <li><strong>崩溃报告</strong>：崩溃堆栈和崩溃时的设备状态。</li>
@@ -323,9 +323,14 @@
 
 <p>这些数据只用于修复崩溃和改进应用，由 Google 处理和存放，数据可能在你所在国家或地区以外处理。详见 <a href="https://firebase.google.com/support/privacy">Firebase 的隐私与安全说明</a> 和 <a href="https://policies.google.com/privacy">Google 隐私政策</a>。保存期限按 Google 对上述服务的规定和项目设置执行。</p>
 
-<h3 id="关闭收集与删除数据">关闭收集与删除数据</h3>
+<h3 id="开启关闭与删除数据">开启、关闭与删除数据</h3>
 
-<p>应用目前<strong>没有</strong>关闭崩溃报告和使用统计的开关。如果不希望继续被收集，请停止使用并卸载应用；卸载会清除本机数据并停止收集。如需删除已经收集的数据，请通过下方邮箱联系。由于数据不含你的姓名或账号，我们可能无法确认哪些数据属于你。</p>
+<ul>
+  <li><strong>1.6.0 (build 2) 及之后的版本</strong>：首次启动时，应用会征求你对“收集崩溃报告和使用统计”的同意。默认不采集；你可以随时在应用的「资料」页开启或关闭。</li>
+  <li><strong>更早的版本（含已发布的 Android 版和 iOS build 1）</strong>：<strong>没有</strong>开关，应用启动后自动收集。如果不希望继续被收集，请停止使用并卸载应用；卸载会清除本机数据并停止收集。</li>
+</ul>
+
+<p>如需删除已经收集的数据，请通过下方邮箱联系。由于数据不含你的姓名或账号，我们可能无法确认哪些数据属于你。</p>
 
 <h3 id="只保存在设备上的数据">只保存在设备上的数据</h3>
 
@@ -360,11 +365,11 @@
 
 <h3 id="summary">Summary</h3>
 
-<p>コ咪ケ109 is an unofficial guide to the booths and cosplay appearances at Comic Market 109. It has no accounts, ads or purchases, does not ask for your name, email or phone number, and does not read your contacts, photo library or precise location. It uses Google Firebase to collect anonymous crash reports and usage statistics.</p>
+<p>コ咪ケ109 is an unofficial guide to the booths and cosplay appearances at Comic Market 109. It has no accounts, ads or purchases, does not ask for your name, email or phone number, and does not read your contacts, photo library or precise location. It uses Google Firebase to collect anonymous crash reports and usage statistics. From version 1.6.0 (build 2), collection is off by default and starts only if you agree; earlier versions collect automatically.</p>
 
-<h3 id="data-collected-automatically">Data collected automatically</h3>
+<h3 id="data-collected">Data collected</h3>
 
-<p>The app collects the following through Google Firebase Crashlytics and Google Analytics. Collection happens automatically once the app is launched.</p>
+<p>When collection is on, the app collects the following through Google Firebase Crashlytics and Google Analytics. Whether it is on depends on the app version and your choice; see “Turning collection on or off, and deleting data” below.</p>
 
 <ul>
   <li><strong>Crash reports</strong>: crash traces and device state at the time of the crash.</li>
@@ -380,9 +385,14 @@
 
 <p>This data is used only to fix crashes and improve the app. It is processed and stored by Google, possibly outside your country or region. See <a href="https://firebase.google.com/support/privacy">Privacy and Security in Firebase</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. Retention follows Google’s terms for these services and the project settings.</p>
 
-<h3 id="stopping-collection-and-deleting-data">Stopping collection and deleting data</h3>
+<h3 id="turning-collection-on-or-off-and-deleting-data">Turning collection on or off, and deleting data</h3>
 
-<p>The app currently has <strong>no</strong> switch to turn off crash reporting or usage statistics. If you do not want further collection, stop using the app and uninstall it; uninstalling removes local data and stops collection. To ask for deletion of data already collected, email us at the address below. Because the data does not include your name or an account, we may be unable to tell which records are yours.</p>
+<ul>
+  <li><strong>Version 1.6.0 (build 2) and later</strong>: on first launch, the app asks for your consent to collect crash reports and usage statistics. Nothing is collected by default. You can turn collection on or off at any time on the app’s Info screen.</li>
+  <li><strong>Earlier versions (including the released Android version and iOS build 1)</strong>: there is <strong>no</strong> switch, and collection happens automatically once the app is launched. If you do not want further collection, stop using the app and uninstall it; uninstalling removes local data and stops collection.</li>
+</ul>
+
+<p>To ask for deletion of data already collected, email us at the address below. Because the data does not include your name or an account, we may be unable to tell which records are yours.</p>
 
 <h3 id="data-kept-only-on-your-device">Data kept only on your device</h3>
 
@@ -417,11 +427,11 @@
 
 <h3 id="概要-1">概要</h3>
 
-<p>コ咪ケ109は、Comic Market 109の企業ブースとコスプレ出演の非公式ガイドです。アカウント、広告、アプリ内課金はありません。氏名、メールアドレス、電話番号の入力を求めることはなく、連絡先、写真ライブラリ、正確な位置情報も読み取りません。匿名のクラッシュレポートと利用状況の収集にGoogle Firebaseを使用しています。</p>
+<p>コ咪ケ109は、Comic Market 109の企業ブースとコスプレ出演の非公式ガイドです。アカウント、広告、アプリ内課金はありません。氏名、メールアドレス、電話番号の入力を求めることはなく、連絡先、写真ライブラリ、正確な位置情報も読み取りません。匿名のクラッシュレポートと利用状況の収集にGoogle Firebaseを使用しています。1.6.0 (build 2) 以降では、初期状態では収集せず、同意した場合にのみ収集を始めます。それより前のバージョンでは自動的に収集します。</p>
 
-<h3 id="自動的に収集する情報">自動的に収集する情報</h3>
+<h3 id="収集する情報">収集する情報</h3>
 
-<p>Google FirebaseのCrashlyticsとGoogle Analyticsを通じて、次の情報を収集します。収集はアプリの起動後に自動で行われます。</p>
+<p>収集がオンの場合、Google FirebaseのCrashlyticsとGoogle Analyticsを通じて次の情報を収集します。オンかどうかはアプリのバージョンとご本人の選択によります。下記の「収集のオン・オフとデータの削除」をご覧ください。</p>
 
 <ul>
   <li><strong>クラッシュレポート</strong>：クラッシュ時のスタックトレースと端末の状態。</li>
@@ -437,9 +447,14 @@
 
 <p>収集した情報は、不具合の修正とアプリの改善にのみ使います。処理と保存はGoogleが行い、お住まいの国や地域の外で処理される場合があります。詳しくは<a href="https://firebase.google.com/support/privacy">Firebaseのプライバシーとセキュリティ</a>と<a href="https://policies.google.com/privacy">Googleのプライバシーポリシー</a>をご覧ください。保存期間は、これらのサービスに関するGoogleの定めとプロジェクトの設定に従います。</p>
 
-<h3 id="収集の停止とデータの削除">収集の停止とデータの削除</h3>
+<h3 id="収集のオンオフとデータの削除">収集のオン・オフとデータの削除</h3>
 
-<p>現在、本アプリにはクラッシュレポートと利用状況の収集を停止する設定は<strong>ありません</strong>。収集を希望されない場合は、利用を中止してアプリを削除してください。削除すると端末内のデータは消去され、収集も止まります。収集済みのデータの削除をご希望の場合は、下記のメールアドレスまでご連絡ください。データには氏名やアカウントが含まれないため、どの記録がご本人のものか特定できないことがあります。</p>
+<ul>
+  <li><strong>1.6.0 (build 2) 以降</strong>：初回起動時に、クラッシュレポートと利用状況の収集への同意をお尋ねします。初期状態では収集しません。アプリの「情報」画面で、いつでも収集をオン・オフできます。</li>
+  <li><strong>それより前のバージョン（公開済みのAndroid版とiOS build 1を含む）</strong>：収集を停止する設定は<strong>ありません</strong>。アプリの起動後に自動で収集します。収集を希望されない場合は、利用を中止してアプリを削除してください。削除すると端末内のデータは消去され、収集も止まります。</li>
+</ul>
+
+<p>収集済みのデータの削除をご希望の場合は、下記のメールアドレスまでご連絡ください。データには氏名やアカウントが含まれないため、どの記録がご本人のものか特定できないことがあります。</p>
 
 <h3 id="端末内にのみ保存する情報">端末内にのみ保存する情報</h3>
 

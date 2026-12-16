@@ -16,11 +16,11 @@ show_qrcode: false
 ## 中文
 {: #zh}
 
-生效日期：2026 年 12 月 14 日
+生效日期：2026 年 12 月 16 日
 
 ### 我们收集什么
 
-Melo 是一款胶片风格相机，没有账号，也没有广告。为了发现崩溃、了解 App 的使用情况，Melo 使用 Google 的 Firebase Crashlytics 和 Google Analytics 自动收集“崩溃报告与使用统计”一节列出的信息。照片内容、文件名、照片里的位置和你的身份信息不会上传。
+Melo 是一款胶片风格相机，没有账号，也没有广告。为了发现崩溃、了解 App 的使用情况，Melo 使用 Google 的 Firebase Crashlytics 和 Google Analytics 收集“崩溃报告与使用统计”一节列出的信息。照片内容、文件名、照片里的位置和你的身份信息不会上传。
 
 另外，TestFlight 测试版带有反馈功能：当你打开反馈页、发送反馈或使用“扩写”时，“测试版中的反馈功能”及之后几节列出的内容也会离开你的设备。
 
@@ -28,7 +28,8 @@ Melo 是一款胶片风格相机，没有账号，也没有广告。为了发现
 
 - 崩溃报告（Firebase Crashlytics）：崩溃时的调用栈和时间，App 版本、iOS 版本、机型、剩余内存和存储空间等设备状态，以及随机生成的安装标识。
 - 使用统计（Google Analytics）：首次打开、启动、使用时长、页面浏览、App 更新等自动记录的事件，App 版本、iOS 版本、机型、语言，以及随机生成的应用实例标识。Google 会根据 IP 地址推断大致地区。
-- 不收集广告标识符（IDFA）和供应商标识符（IDFV），不用于广告，不跨 App 追踪你，也不添加自定义事件。
+- 功能使用事件（Google Analytics）：你用了哪些功能、是否成功，例如拍摄（胶片、焦段、画幅、是否 RAW）、切换胶片、保存、分享和删除（张数只记区间）、相册的筛选和多选、导入 RAW，以及权限未开启、拍摄或保存失败的原因类别。事件只包含预设选项和数量区间，不含照片内容、文件名、位置或你输入的文字。
+- 不收集广告标识符（IDFA）和供应商标识符（IDFV），不用于广告，也不跨 App 追踪你。
 
 这些数据发送给 Google 处理，适用 Google 的隐私政策（[https://policies.google.com/privacy](https://policies.google.com/privacy)）。崩溃报告保留 90 天；使用统计中与标识关联的数据最长保留 14 个月。
 
@@ -92,11 +93,11 @@ App 内的作者主页、社交账号和数据来源等链接会在浏览器或�
 ## English
 {: #en}
 
-Effective December 14, 2026
+Effective December 16, 2026
 
 ### What we collect
 
-Melo is a film-style camera with no accounts and no ads. To find crashes and understand how the app is used, Melo uses Google’s Firebase Crashlytics and Google Analytics, which automatically collect what is listed under “Crash reports and usage statistics”. Your photos, their file names, the locations stored in them and your identity are not uploaded.
+Melo is a film-style camera with no accounts and no ads. To find crashes and understand how the app is used, Melo uses Google’s Firebase Crashlytics and Google Analytics, which collect what is listed under “Crash reports and usage statistics”. Your photos, their file names, the locations stored in them and your identity are not uploaded.
 
 The TestFlight beta also has a feedback feature: when you open the feedback page, send feedback or use “expand”, the items listed in the feedback sections leave your device too.
 
@@ -104,7 +105,8 @@ The TestFlight beta also has a feedback feature: when you open the feedback page
 
 - Crash reports (Firebase Crashlytics): the stack trace and time of a crash; app version, iOS version, device model and device state such as free memory and storage; and a randomly generated installation identifier.
 - Usage statistics (Google Analytics): automatically recorded events such as first open, app launch, time in use, screen views and app updates; app version, iOS version, device model and language; and a randomly generated app instance identifier. Google infers an approximate region from your IP address.
-- No advertising identifier (IDFA) or vendor identifier (IDFV) is collected. Nothing is used for advertising or to track you across apps, and no custom events are added.
+- Feature usage events (Google Analytics): which features you use and whether they work, for example taking a photo (film, focal length, aspect ratio, RAW on or off), switching film, saving, sharing and deleting (photo counts only as ranges), filtering and multi-select in the album, importing a RAW, and the category of a missing permission or a failed capture or save. These events contain only preset options and count ranges, never your photos, file names, locations or anything you type.
+- No advertising identifier (IDFA) or vendor identifier (IDFV) is collected. Nothing is used for advertising or to track you across apps.
 
 The data is sent to Google and handled under Google’s privacy policy ([https://policies.google.com/privacy](https://policies.google.com/privacy)). Crash reports are kept for 90 days; usage data tied to an identifier is kept for up to 14 months.
 
@@ -168,11 +170,11 @@ Email: [gua@desgard.com](mailto:gua@desgard.com)
 ## 日本語
 {: #ja}
 
-施行日：2026年12月14日
+施行日：2026年12月16日
 
 ### 収集する情報
 
-Meloはフィルム風のカメラアプリです。アカウントも広告もありません。クラッシュの発見とアプリの利用状況の把握のため、Google の Firebase Crashlytics と Google Analytics を使い、「クラッシュレポートと利用統計」に記載の情報を自動的に収集します。写真の内容、ファイル名、写真に含まれる位置情報、あなたの身元情報はアップロードしません。
+Meloはフィルム風のカメラアプリです。アカウントも広告もありません。クラッシュの発見とアプリの利用状況の把握のため、Google の Firebase Crashlytics と Google Analytics を使い、「クラッシュレポートと利用統計」に記載の情報を収集します。写真の内容、ファイル名、写真に含まれる位置情報、あなたの身元情報はアップロードしません。
 
 また、TestFlightベータ版にはフィードバック機能があります。フィードバックページを開くとき、送信するとき、「拡張（扩写）」を使うときには、フィードバックに関する各項目に記載の情報も端末の外に送られます。
 
@@ -180,7 +182,8 @@ Meloはフィルム風のカメラアプリです。アカウントも広告も�
 
 - クラッシュレポート（Firebase Crashlytics）：クラッシュ時のスタックトレースと日時、アプリのバージョン、iOSのバージョン、機種、空きメモリや空き容量などの端末の状態、ランダムに生成されるインストール識別子。
 - 利用統計（Google Analytics）：初回起動、起動、利用時間、画面の表示、アプリの更新など自動で記録されるイベント、アプリのバージョン、iOSのバージョン、機種、言語、ランダムに生成されるアプリインスタンス識別子。GoogleはIPアドレスからおおよその地域を推定します。
-- 広告識別子（IDFA）とベンダー識別子（IDFV）は収集しません。広告やアプリ間のトラッキングには使わず、独自のイベントも追加しません。
+- 機能の利用イベント（Google Analytics）：どの機能を使ったか、成功したかどうか。たとえば撮影（フィルム、焦点距離、アスペクト比、RAWの有無）、フィルムの切り替え、保存・共有・削除（枚数は範囲のみ）、アルバムの絞り込みと複数選択、RAWの読み込み、権限がないことや撮影・保存の失敗の種類。イベントに含まれるのはあらかじめ決められた選択肢と枚数の範囲だけで、写真の内容、ファイル名、位置情報、入力した文字は含みません。
+- 広告識別子（IDFA）とベンダー識別子（IDFV）は収集しません。広告やアプリ間のトラッキングには使いません。
 
 これらのデータは Google に送られ、Google のプライバシーポリシー（[https://policies.google.com/privacy](https://policies.google.com/privacy)）に従って処理されます。クラッシュレポートは90日間、識別子に紐づく利用データは最長14か月保存されます。
 

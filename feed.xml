@@ -1,5 +1,192 @@
-<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="zh_CN"><generator uri="https://jekyllrb.com/" version="4.2.1">Jekyll</generator><link href="https://www.desgard.com/feed.xml" rel="self" type="application/atom+xml" /><link href="https://www.desgard.com/" rel="alternate" type="text/html" hreflang="zh_CN" /><updated>2026-12-12T22:04:10-08:00</updated><id>https://www.desgard.com/feed.xml</id><title type="html">一片瓜田</title><subtitle>I write more code to write less.
-</subtitle><author><name>冬瓜</name><email>gua@desgard.com</email></author><entry><title type="html">我对胶片模拟的学习：从光谱模拟到 3D LUT</title><link href="https://www.desgard.com/2026/12/13/film-simulation-notes.html" rel="alternate" type="text/html" title="我对胶片模拟的学习：从光谱模拟到 3D LUT" /><published>2026-12-13T00:00:00-08:00</published><updated>2026-12-13T00:00:00-08:00</updated><id>https://www.desgard.com/2026/12/13/film-simulation-notes</id><content type="html" xml:base="https://www.desgard.com/2026/12/13/film-simulation-notes.html"><![CDATA[<blockquote>
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="zh_CN"><generator uri="https://jekyllrb.com/" version="4.2.1">Jekyll</generator><link href="https://www.desgard.com/feed.xml" rel="self" type="application/atom+xml" /><link href="https://www.desgard.com/" rel="alternate" type="text/html" hreflang="zh_CN" /><updated>2026-12-19T17:03:21-08:00</updated><id>https://www.desgard.com/feed.xml</id><title type="html">一片瓜田</title><subtitle>I write more code to write less.
+</subtitle><author><name>冬瓜</name><email>gua@desgard.com</email></author><entry><title type="html">为了去逛 C109，我学着做了场馆地图和罗盘导航</title><link href="https://www.desgard.com/2026/12/20/c109-map-notes.html" rel="alternate" type="text/html" title="为了去逛 C109，我学着做了场馆地图和罗盘导航" /><published>2026-12-20T00:00:00-08:00</published><updated>2026-12-20T00:00:00-08:00</updated><id>https://www.desgard.com/2026/12/20/c109-map-notes</id><content type="html" xml:base="https://www.desgard.com/2026/12/20/c109-map-notes.html"><![CDATA[<blockquote>
+  <p>摘要：12 月 29 - 31 日的 Comic Market 109（下文简称 C109）我打算自己去逛，于是做了一个双端 App。这篇笔记主要记录场馆地图规划和罗盘导航的设计思路与取舍：没有室内定位，怎么知道“往哪走、还有多远”；其余功能在后半部分简单介绍。</p>
+</blockquote>
+
+<p>这个 App 的出发点很简单：<strong>我自己要去逛 C109，想提前做好准备</strong>。展台分散在东、西、南好几个馆，还分 1 层和 4 层；想看的 Coser、社团和无料又分布在三天里。与其到现场翻一堆帖子，不如在出发前把资料收进手机，离线也能查。</p>
+
+<p>先说明几点：</p>
+
+<ul>
+  <li>App 叫「コ咪ケ109」，是用 React Native（Expo）写的 iOS / Android 应用，代码在 <a href="https://github.com/Desgard/comike109-map">Desgard/comike109-map</a>。<strong>非官方应用</strong>，与 Comic Market 准备会和各参展方无关。</li>
+  <li>写这篇时漫展还没有开始，文中没有任何现场实测结论。</li>
+  <li>文中截图来自 Android 模拟器，<strong>展台名、Coser、社团全部换成了虚构的示例数据</strong>，指南针读数来自模拟器的虚拟传感器。</li>
+</ul>
+
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:1em 0">
+  <img src="/assets/img/c109-map-notes/home.webp" alt="展台列表" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+  <img src="/assets/img/c109-map-notes/popup.webp" alt="点展位弹出当天的 Coser" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+</div>
+
+<h1 id="数据从哪里来">数据从哪里来</h1>
+
+<p>App 的数据并不是我从零整理的。它建立在 Web 版项目 <a href="https://github.com/KIRITOSAKURA/c109-cos-map">KIRITOSAKURA/c109-cos-map</a>（C109 企业展台与 COS 摄影区地图）之上：展台与出演资料、展台坐标、企业区示意图都来自那里，后来的摊位查询、路线规划等功能也是从 Web 版移植过来的。在此感谢 KIRITOSAKURA 以及该项目的贡献者（提交记录中还有 TAKI、eziozh115）。</p>
+
+<p>两者的关系如下图。页面里写死的静态资料用脚本提取后打进安装包；会变化的出演信息，App 运行时从接口拉取。</p>
+
+<p><img src="/assets/img/c109-map-notes/data_flow.svg" alt="数据流" style="width:100%;max-width:520px;display:block;margin:0 auto" /></p>
+
+<p>这里有两个小取舍：</p>
+
+<ul>
+  <li><strong>页面只当数据读，不执行</strong>。提取脚本用 <code class="language-plaintext highlighter-rouge">acorn</code> 把页面脚本解析成语法树，只认字面量，遇到函数调用或表达式就直接报错。页面结构一变，脚本会失败，而不是悄悄写进一份坏数据。</li>
+  <li><strong>任何一步失败都保留已有数据</strong>。展馆里的网络不能指望，所以安装包内置一份快照，打开就能用；联网成功且数据更新时才替换。出演数据每 90 秒检查一次，Coser 名录变化少，最短间隔 10 分钟。</li>
+</ul>
+
+<p>同人区的社团名录来自 <a href="https://comicmarket-labo.com/">コミケラボ</a> 的公开名录（经 Web 版页面提取，2026-12-14 快照，三天约 3 万条记录）。需要注意，Web 版仓库<strong>没有附带开源许可证</strong>，数据和图片的权利归各自的权利人，想复用请联系原作者。</p>
+
+<h1 id="场馆地图规划">场馆地图规划</h1>
+
+<h2 id="一张图还是很多张图">一张图还是很多张图</h2>
+
+<p>东 1 - 3、东 7、西 1 - 2、南 1 - 2 是同人区，西 3/4、南 3/4 是 4 层的企业区。手机屏幕放不下整个会场，所以我把地图分成两种：</p>
+
+<ul>
+  <li><strong>单馆图</strong>：找某个桌位、点开某个展台时用。每个馆有自己的坐标系。</li>
+  <li><strong>全馆联图</strong>：规划路线时用。给每个馆指定一个在联图里的原点，馆内坐标加上偏移就是全局坐标（东 7 的单馆图相对联图转了 180°，需要单独处理）。</li>
+</ul>
+
+<p>同人区有几千个桌位，并没有逐个存坐标，而是按“区块 + 编号锚点”插值生成。地图本身用 SVG 画，缩小时显示区块假名，放大后才显示桌位号。</p>
+
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:1em 0">
+  <img src="/assets/img/c109-map-notes/map.webp" alt="企业区展位地图" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+  <img src="/assets/img/c109-map-notes/lookup.webp" alt="同人区摊位查询" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+</div>
+
+<p>左图按颜色区分“有 Coser / 有活动 / 两者 / 无料”；右图是同人区的摊位查询。</p>
+
+<h2 id="排顺序贪心就够了">排顺序：贪心就够了</h2>
+
+<p>收藏了一批摊位和展台之后，App 会按天生成一条路线。先决定起点（按票种推断入场口，也可以自己点一个门），然后每次挑“最近的下一站”，优先级是：</p>
+
+<ol>
+  <li>同一个馆里的；</li>
+  <li>同一层、同一片区域的其他馆；</li>
+  <li>需要换层或换区的。</li>
+</ol>
+
+<p>这是一个贪心的最近邻算法，和 Web 版一致，<strong>并不是最短路线</strong>（那是旅行商问题）。但对逛展来说，它有个好处：结果容易理解，先把这个馆逛完，再去下一个馆，不会为了省几步在两个楼层之间来回跑。另外候选点会先按桌号排一遍，保证结果和收藏的先后顺序无关。</p>
+
+<h2 id="沿通道走栅格--bfs">沿通道走：栅格 + BFS</h2>
+
+<p>顺序有了，两站之间怎么画？直接连直线会从桌子上穿过去。做法是把场馆轮廓栅格化，桌位和展台占掉的格子标为不可走，然后做一次广度优先搜索（BFS）。</p>
+
+<p><img src="/assets/img/c109-map-notes/aisle_bfs.svg" alt="栅格寻路示意" style="width:100%;max-width:520px;display:block;margin:0 auto" /></p>
+
+<p>几个细节：</p>
+
+<ul>
+  <li><strong>只走上下左右四个方向</strong>。展馆里的通道本来就是横平竖直的，四邻域画出来的直角折线反而更像真实走法。</li>
+  <li><strong>起点和终点是一圈格子</strong>。桌位本身不可走，所以取它四周贴着的可走格。</li>
+  <li><strong>不能卡住界面</strong>。BFS 写成生成器，每展开 8000 格交还一次控制权，外层按大约 8 ms 一片地调度；中途换日期或票种就直接取消。</li>
+  <li><strong>跨层、跨区的那一段不寻路</strong>，只画固定的示意连通线。扶梯的位置和单向管制我没有可靠数据，算出一条“看起来很精确”的路线反而误导人。</li>
+</ul>
+
+<p>App 第一版移植路线功能时其实没有做通道寻路，只在同一个馆里连直线，后来才把这部分补上。</p>
+
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:1em 0">
+  <img src="/assets/img/c109-map-notes/fav.webp" alt="收藏时间表与冲突提示" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+  <img src="/assets/img/c109-map-notes/tourcorp.webp" alt="企业区逛展路线" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+</div>
+
+<p>左图是收藏后自动排出的时间表，时间冲突会单独框出来；右图是企业区的路线，序号是游览顺序。</p>
+
+<h1 id="罗盘导航">罗盘导航</h1>
+
+<p>路线图解决“按什么顺序走”，到了馆里还有一个问题：<strong>我现在该往哪个方向走？</strong></p>
+
+<h2 id="不用-gps位置自己标">不用 GPS，位置自己标</h2>
+
+<p>代码里的选择是完全不用 GPS。室内定位本来就不可靠，还要多申请一个定位权限。取而代之的是三步：选场馆 → 标出自己的位置（输入身边看到的号码，或在图上点一下） → 选目的地。</p>
+
+<p>看起来笨，但展会现场其实到处都是天然的“定位信标”：每张桌子都有号码。</p>
+
+<h2 id="箭头怎么算">箭头怎么算</h2>
+
+<p>有了两个点，方向就是一道几何题。</p>
+
+<p><img src="/assets/img/c109-map-notes/bearing.svg" alt="方位角换算" style="width:100%;max-width:520px;display:block;margin:0 auto" /></p>
+
+<p>麻烦的地方在于地图并不是正北朝上的。我给每张图记了两类数值：“图上方对应的真北方位角”和“1 个地图单位是几米”。数据来自 OpenStreetMap 的场馆轮廓（© OpenStreetMap contributors，ODbL）和 Big Sight 官方设施图，部分馆只能估计。</p>
+
+<p>手机朝向则用磁力计加加速度计自己算（做倾斜补偿），再加上东京约 -7.8° 的磁偏角。没有直接用系统的朝向接口，是因为那样要申请定位权限；代价是要自己处理平滑和跨 0°/360° 时的跳变：角度每次沿最短方向走一部分，避免指针绕一整圈。</p>
+
+<h2 id="不假装精确">不假装精确</h2>
+
+<p>这是我在这块最在意的一点。校准表里的每个数值都带置信度，而<strong>没有任何一项做过现场实测</strong>，所以最高只标到“中”。界面按置信度降级：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="text-align: left">情况</th>
+      <th style="text-align: left">显示方式</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="text-align: left">比例置信“中”（东 1 - 3、南 1 - 2）</td>
+      <td style="text-align: left">约 N 米，取整到 5 或 10 米</td>
+    </tr>
+    <tr>
+      <td style="text-align: left">比例置信“低”（西 1 - 2、东 7、企业区）</td>
+      <td style="text-align: left">只给 ±35% 的区间，并说明原因</td>
+    </tr>
+    <tr>
+      <td style="text-align: left">朝向置信“低”（东 7、企业区）</td>
+      <td style="text-align: left">额外提示箭头可能明显偏</td>
+    </tr>
+  </tbody>
+</table>
+
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:1em 0">
+  <img src="/assets/img/c109-map-notes/arrow.webp" alt="指南针箭头与距离区间" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+  <img src="/assets/img/c109-map-notes/radar2.webp" alt="雷达图风格" style="width:290px;max-width:100%;border:1px solid #e3dcef;border-radius:12px" />
+</div>
+
+<p>上面左图就是企业区的实际界面：距离写的是“约 40 - 100 米”，而不是一个看似精确的数字。右图是可切换的雷达图风格：以自己为中心、前方朝上，超出量程的目标会贴在表盘边缘，仍然能看出方向。</p>
+
+<p>跨馆时，App 用一张手写的“馆间连通表”做 Dijkstra，代价是固定的通道代价加上走到出口的距离，所以站在馆的不同位置，推荐的出口可能不一样。这张表里绝大多数出口和动线同样是低置信的，现场请以实际指引为准。</p>
+
+<h2 id="边走边更新">边走边更新</h2>
+
+<p>只在出发时指一次方向还不够。点「开始前往」之后，App 会做一个简单的行人航位推算（PDR）：数步子、看朝向，一步步挪动地图上的点。</p>
+
+<p><img src="/assets/img/c109-map-notes/pdr.svg" alt="航位推算" style="width:100%;max-width:520px;display:block;margin:0 auto" /></p>
+
+<p>我没有用系统计步器（那样要多一个权限），而是直接处理加速度计数据。为了少误判，加了几层限制：</p>
+
+<ul>
+  <li>合加速度超过 0.09 g 才开始算一个峰，回落后才结束（滞回），两步至少间隔 300 ms；</li>
+  <li>连续 4 个节奏正常的峰才确认在走路，排队时挪一两步不会计入；</li>
+  <li>甩动手机、手机没有端平、磁场读数异常时，暂停累加；</li>
+  <li>步长按 0.6 m 算，比户外常见的值短一些，因为馆里人多。</li>
+</ul>
+
+<p>转身时靠陀螺仪跟手，长期方向靠指南针纠偏（互补滤波）。即便如此误差仍然会累积，所以走了 55 米左右就提示看一眼身边的号码重新校准；离目标 10 米以内则直接改为“就在附近，找找号码牌”。</p>
+
+<p>这套参数来自常见步行特征，<strong>还没有在真实人流里验证过</strong>。它们被集中放在一个纯常量文件里，方便通过热更新调整。</p>
+
+<h1 id="其他功能">其他功能</h1>
+
+<ul>
+  <li><strong>展台与出演列表</strong>：按日期、馆、类型（COS 出演、无料、合照等）筛选；搜索支持中、日、英和罗马字联想。</li>
+  <li><strong>Coser 名单与资料页</strong>：公开账号、核实来源和本届出演记录，可按出场时段、类型、日期筛选。没有公开依据的国籍显示“未核实”，不默认填日本。</li>
+  <li><strong>收藏与日程</strong>：收藏展台、Coser 或单个场次，自动排出当天时间表并标出冲突；已公布的时段可以写入系统日历并设置提醒。</li>
+  <li><strong>摊位查询</strong>：全馆同人桌位按桌号、社团名、笔名、分类搜索，可收藏，也可以在图上放只存在本机的标签点。</li>
+  <li><strong>摄影区</strong>：会场内外 COS 摄影区的开放时间和已公开的出场名单。</li>
+  <li><strong>多语言与离线</strong>：中、英、日、韩四种界面语言；资料可离线查看，图片可以提前批量下载。</li>
+  <li><strong>隐私</strong>：收藏只存在本机；崩溃报告和使用统计默认关闭，同意后才采集，详见<a href="/comike109/privacy.html">隐私政策</a>。</li>
+</ul>
+
+<p>界面是像素风，吉祥物是一只拿相机的猫，字体用的是<a href="https://github.com/TakWolf/fusion-pixel-font">缝合像素字体 Fusion Pixel</a>（SIL OFL 1.1）。</p>
+
+<h1 id="小结">小结</h1>
+
+<p>做下来最大的体会是：<strong>室内导航不一定要先解决定位</strong>。让用户告诉你“我在哪”，再用指南针和几步推算补上中间过程，就已经能回答“往哪走”。而在数据不可靠的时候，把不确定性如实画在界面上，比给一个漂亮的数字更有用。</p>
+
+<p>这些设计到底好不好用，要到 12 月 29 日走进会场才知道。</p>
+
+<p>最后再次感谢 Web 版 <a href="https://github.com/KIRITOSAKURA/c109-cos-map">c109-cos-map</a> 的作者与贡献者、コミケラボ、OpenStreetMap 的贡献者，以及 App「关于作者」里和我并列的 TAKI 和 ClanTri。</p>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="iOS" /><category term="Android" /><category term="地图" /><summary type="html"><![CDATA[摘要：12 月 29 - 31 日的 Comic Market 109（下文简称 C109）我打算自己去逛，于是做了一个双端 App。这篇笔记主要记录场馆地图规划和罗盘导航的设计思路与取舍：没有室内定位，怎么知道“往哪走、还有多远”；其余功能在后半部分简单介绍。 这个 App 的出发点很简单：我自己要去逛 C109，想提前做好准备。展台分散在东、西、南好几个馆，还分 1 层和 4 层；想看的 Coser、社团和无料又分布在三天里。与其到现场翻一堆帖子，不如在出发前把资料收进手机，离线也能查。 先说明几点： App 叫「コ咪ケ109」，是用 React Native（Expo）写的 iOS / Android 应用，代码在 Desgard/comike109-map。非官方应用，与 Comic Market 准备会和各参展方无关。 写这篇时漫展还没有开始，文中没有任何现场实测结论。 文中截图来自 Android 模拟器，展台名、Coser、社团全部换成了虚构的示例数据，指南针读数来自模拟器的虚拟传感器。 数据从哪里来 App 的数据并不是我从零整理的。它建立在 Web 版项目 KIRITOSAKURA/c109-cos-map（C109 企业展台与 COS 摄影区地图）之上：展台与出演资料、展台坐标、企业区示意图都来自那里，后来的摊位查询、路线规划等功能也是从 Web 版移植过来的。在此感谢 KIRITOSAKURA 以及该项目的贡献者（提交记录中还有 TAKI、eziozh115）。 两者的关系如下图。页面里写死的静态资料用脚本提取后打进安装包；会变化的出演信息，App 运行时从接口拉取。 这里有两个小取舍： 页面只当数据读，不执行。提取脚本用 acorn 把页面脚本解析成语法树，只认字面量，遇到函数调用或表达式就直接报错。页面结构一变，脚本会失败，而不是悄悄写进一份坏数据。 任何一步失败都保留已有数据。展馆里的网络不能指望，所以安装包内置一份快照，打开就能用；联网成功且数据更新时才替换。出演数据每 90 秒检查一次，Coser 名录变化少，最短间隔 10 分钟。 同人区的社团名录来自 コミケラボ 的公开名录（经 Web 版页面提取，2026-12-14 快照，三天约 3 万条记录）。需要注意，Web 版仓库没有附带开源许可证，数据和图片的权利归各自的权利人，想复用请联系原作者。 场馆地图规划 一张图还是很多张图 东 1 - 3、东 7、西 1 - 2、南 1 - 2 是同人区，西 3/4、南 3/4 是 4 层的企业区。手机屏幕放不下整个会场，所以我把地图分成两种： 单馆图：找某个桌位、点开某个展台时用。每个馆有自己的坐标系。 全馆联图：规划路线时用。给每个馆指定一个在联图里的原点，馆内坐标加上偏移就是全局坐标（东 7 的单馆图相对联图转了 180°，需要单独处理）。 同人区有几千个桌位，并没有逐个存坐标，而是按“区块 + 编号锚点”插值生成。地图本身用 SVG 画，缩小时显示区块假名，放大后才显示桌位号。 左图按颜色区分“有 Coser / 有活动 / 两者 / 无料”；右图是同人区的摊位查询。 排顺序：贪心就够了 收藏了一批摊位和展台之后，App 会按天生成一条路线。先决定起点（按票种推断入场口，也可以自己点一个门），然后每次挑“最近的下一站”，优先级是： 同一个馆里的； 同一层、同一片区域的其他馆； 需要换层或换区的。 这是一个贪心的最近邻算法，和 Web 版一致，并不是最短路线（那是旅行商问题）。但对逛展来说，它有个好处：结果容易理解，先把这个馆逛完，再去下一个馆，不会为了省几步在两个楼层之间来回跑。另外候选点会先按桌号排一遍，保证结果和收藏的先后顺序无关。 沿通道走：栅格 + BFS 顺序有了，两站之间怎么画？直接连直线会从桌子上穿过去。做法是把场馆轮廓栅格化，桌位和展台占掉的格子标为不可走，然后做一次广度优先搜索（BFS）。 几个细节： 只走上下左右四个方向。展馆里的通道本来就是横平竖直的，四邻域画出来的直角折线反而更像真实走法。 起点和终点是一圈格子。桌位本身不可走，所以取它四周贴着的可走格。 不能卡住界面。BFS 写成生成器，每展开 8000 格交还一次控制权，外层按大约 8 ms 一片地调度；中途换日期或票种就直接取消。 跨层、跨区的那一段不寻路，只画固定的示意连通线。扶梯的位置和单向管制我没有可靠数据，算出一条“看起来很精确”的路线反而误导人。 App 第一版移植路线功能时其实没有做通道寻路，只在同一个馆里连直线，后来才把这部分补上。 左图是收藏后自动排出的时间表，时间冲突会单独框出来；右图是企业区的路线，序号是游览顺序。 罗盘导航 路线图解决“按什么顺序走”，到了馆里还有一个问题：我现在该往哪个方向走？ 不用 GPS，位置自己标 代码里的选择是完全不用 GPS。室内定位本来就不可靠，还要多申请一个定位权限。取而代之的是三步：选场馆 → 标出自己的位置（输入身边看到的号码，或在图上点一下） → 选目的地。 看起来笨，但展会现场其实到处都是天然的“定位信标”：每张桌子都有号码。 箭头怎么算 有了两个点，方向就是一道几何题。 麻烦的地方在于地图并不是正北朝上的。我给每张图记了两类数值：“图上方对应的真北方位角”和“1 个地图单位是几米”。数据来自 OpenStreetMap 的场馆轮廓（© OpenStreetMap contributors，ODbL）和 Big Sight 官方设施图，部分馆只能估计。 手机朝向则用磁力计加加速度计自己算（做倾斜补偿），再加上东京约 -7.8° 的磁偏角。没有直接用系统的朝向接口，是因为那样要申请定位权限；代价是要自己处理平滑和跨 0°/360° 时的跳变：角度每次沿最短方向走一部分，避免指针绕一整圈。 不假装精确 这是我在这块最在意的一点。校准表里的每个数值都带置信度，而没有任何一项做过现场实测，所以最高只标到“中”。界面按置信度降级： 情况 显示方式 比例置信“中”（东 1 - 3、南 1 - 2） 约 N 米，取整到 5 或 10 米 比例置信“低”（西 1 - 2、东 7、企业区） 只给 ±35% 的区间，并说明原因 朝向置信“低”（东 7、企业区） 额外提示箭头可能明显偏 上面左图就是企业区的实际界面：距离写的是“约 40 - 100 米”，而不是一个看似精确的数字。右图是可切换的雷达图风格：以自己为中心、前方朝上，超出量程的目标会贴在表盘边缘，仍然能看出方向。 跨馆时，App 用一张手写的“馆间连通表”做 Dijkstra，代价是固定的通道代价加上走到出口的距离，所以站在馆的不同位置，推荐的出口可能不一样。这张表里绝大多数出口和动线同样是低置信的，现场请以实际指引为准。 边走边更新 只在出发时指一次方向还不够。点「开始前往」之后，App 会做一个简单的行人航位推算（PDR）：数步子、看朝向，一步步挪动地图上的点。 我没有用系统计步器（那样要多一个权限），而是直接处理加速度计数据。为了少误判，加了几层限制： 合加速度超过 0.09 g 才开始算一个峰，回落后才结束（滞回），两步至少间隔 300 ms； 连续 4 个节奏正常的峰才确认在走路，排队时挪一两步不会计入； 甩动手机、手机没有端平、磁场读数异常时，暂停累加； 步长按 0.6 m 算，比户外常见的值短一些，因为馆里人多。 转身时靠陀螺仪跟手，长期方向靠指南针纠偏（互补滤波）。即便如此误差仍然会累积，所以走了 55 米左右就提示看一眼身边的号码重新校准；离目标 10 米以内则直接改为“就在附近，找找号码牌”。 这套参数来自常见步行特征，还没有在真实人流里验证过。它们被集中放在一个纯常量文件里，方便通过热更新调整。 其他功能 展台与出演列表：按日期、馆、类型（COS 出演、无料、合照等）筛选；搜索支持中、日、英和罗马字联想。 Coser 名单与资料页：公开账号、核实来源和本届出演记录，可按出场时段、类型、日期筛选。没有公开依据的国籍显示“未核实”，不默认填日本。 收藏与日程：收藏展台、Coser 或单个场次，自动排出当天时间表并标出冲突；已公布的时段可以写入系统日历并设置提醒。 摊位查询：全馆同人桌位按桌号、社团名、笔名、分类搜索，可收藏，也可以在图上放只存在本机的标签点。 摄影区：会场内外 COS 摄影区的开放时间和已公开的出场名单。 多语言与离线：中、英、日、韩四种界面语言；资料可离线查看，图片可以提前批量下载。 隐私：收藏只存在本机；崩溃报告和使用统计默认关闭，同意后才采集，详见隐私政策。 界面是像素风，吉祥物是一只拿相机的猫，字体用的是缝合像素字体 Fusion Pixel（SIL OFL 1.1）。 小结 做下来最大的体会是：室内导航不一定要先解决定位。让用户告诉你“我在哪”，再用指南针和几步推算补上中间过程，就已经能回答“往哪走”。而在数据不可靠的时候，把不确定性如实画在界面上，比给一个漂亮的数字更有用。 这些设计到底好不好用，要到 12 月 29 日走进会场才知道。 最后再次感谢 Web 版 c109-cos-map 的作者与贡献者、コミケラボ、OpenStreetMap 的贡献者，以及 App「关于作者」里和我并列的 TAKI 和 ClanTri。]]></summary></entry><entry><title type="html">我对胶片模拟的学习：从光谱模拟到 3D LUT</title><link href="https://www.desgard.com/2026/12/13/film-simulation-notes.html" rel="alternate" type="text/html" title="我对胶片模拟的学习：从光谱模拟到 3D LUT" /><published>2026-12-13T00:00:00-08:00</published><updated>2026-12-13T00:00:00-08:00</updated><id>https://www.desgard.com/2026/12/13/film-simulation-notes</id><content type="html" xml:base="https://www.desgard.com/2026/12/13/film-simulation-notes.html"><![CDATA[<blockquote>
   <p>摘要：这是我学习胶片模拟的一份笔记：胶片颜色如何用光谱模拟烘焙成 3D LUT，哪些效果 LUT 做不了、需要单独的空间处理，颗粒数据如何测量，以及这些做法各自的取舍与局限。</p>
 </blockquote>
 
@@ -2080,7 +2267,7 @@ Modified by Desgard Duan.</p>
 <p>这是一个 Swift 定义的 <code class="language-plaintext highlighter-rouge">struct</code> ，下面我们在 C++ 文件中来使用它：</p>
 
 <div class="language-cpp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// C++ client</span>
-<span class="cp">#include &lt;Geometry-Swift.h&gt;
+<span class="cp">#include</span> <span class="cpf">&lt;Geometry-Swift.h&gt;</span><span class="cp">
 </span>
 <span class="kt">void</span> <span class="nf">test</span><span class="p">()</span> <span class="p">{</span>
     <span class="n">Point</span> <span class="n">origin</span> <span class="o">=</span> <span class="n">Point</span><span class="p">()</span>
@@ -2139,7 +2326,7 @@ Modified by Desgard Duan.</p>
 <div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// Custom actor executors</span>
 
 <span class="c1">// 定义一个名为MyConnection的actor类，用于管理数据库连接</span>
-<span class="n">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
+<span class="kd">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
     <span class="kd">private</span> <span class="k">var</span> <span class="nv">database</span><span class="p">:</span> <span class="kt">UnsafeMutablePointer</span><span class="o">&lt;</span><span class="n">sqlite3</span><span class="o">&gt;</span>
   
     <span class="c1">// 初始化方法，接收一个文件名作为参数，并抛出异常</span>
@@ -2153,19 +2340,19 @@ Modified by Desgard Duan.</p>
 <span class="p">}</span>
 
 <span class="c1">// 在外部调用时使用"await"来暂停当前任务，等待pruneOldEntries方法完成</span>
-<span class="n">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
+<span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
 </code></pre></div></div>
 
 <p>这是一个管理数据库连接的 Actor 例子。Swift 确保代码对 Actor 互斥访问，所以不会出现对数据库的并发访问。但是如果你需要对同步访问进行控制要如何做呢？例如，当你连接数据库的时候，你想在某个队列上执行，而不是一个未知的、未与其他线程共享的队列。在 Swift 5.9 中，可以自定义 actor 执行器，可以这样实现：</p>
 
-<div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
+<div class="language-swift highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">actor</span> <span class="kt">MyConnection</span> <span class="p">{</span>
   <span class="kd">private</span> <span class="k">var</span> <span class="nv">database</span><span class="p">:</span> <span class="kt">UnsafeMutablePointer</span><span class="o">&lt;</span><span class="n">sqlite3</span><span class="o">&gt;</span>
 
   <span class="c1">// 执行方法的队列</span>
   <span class="kd">private</span> <span class="k">let</span> <span class="nv">queue</span><span class="p">:</span> <span class="kt">DispatchSerialQueue</span>
 
   <span class="c1">// 这里自定义 actor 的执行器，nonisolated 定义为它是一个非孤立方法，即不需要在外部使用 await 关键字</span>
-  <span class="n">nonisolated</span> <span class="k">var</span> <span class="nv">unownedExecutor</span><span class="p">:</span> <span class="kt">UnownedSerialExecutor</span> <span class="p">{</span> <span class="n">queue</span><span class="o">.</span><span class="nf">asUnownedSerialExecutor</span><span class="p">()</span> <span class="p">}</span>
+  <span class="kd">nonisolated</span> <span class="k">var</span> <span class="nv">unownedExecutor</span><span class="p">:</span> <span class="kt">UnownedSerialExecutor</span> <span class="p">{</span> <span class="n">queue</span><span class="o">.</span><span class="nf">asUnownedSerialExecutor</span><span class="p">()</span> <span class="p">}</span>
 
   <span class="nf">init</span><span class="p">(</span><span class="nv">filename</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span> <span class="nv">queue</span><span class="p">:</span> <span class="kt">DispatchSerialQueue</span><span class="p">)</span> <span class="k">throws</span> <span class="p">{</span> <span class="err">…</span> <span class="p">}</span>
   
@@ -2173,7 +2360,7 @@ Modified by Desgard Duan.</p>
   <span class="kd">func</span> <span class="n">fetchEntry</span><span class="o">&lt;</span><span class="kt">Entry</span><span class="o">&gt;</span><span class="p">(</span><span class="nv">named</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span> <span class="nv">type</span><span class="p">:</span> <span class="kt">Entry</span><span class="o">.</span><span class="k">Type</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">Entry</span><span class="p">?</span> <span class="p">{</span> <span class="err">…</span> <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="n">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
+<span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="nf">pruneOldEntries</span><span class="p">()</span>
 </code></pre></div></div>
 
 <p>上述代码中，我们为 actor 添加了一个串行调度队列，并且提供了一个 <code class="language-plaintext highlighter-rouge">unownedExecutor</code> 的实现，用于生成与该队列关联的执行器。通过这个改变，所有 actor 实例的同步方法将通过这个队列来执行。</p>
@@ -2259,7 +2446,7 @@ Modified by Desgard Duan.</p>
 <span class="c1">// 异步函数，用于获取版本号</span>
 <span class="kd">func</span> <span class="nf">getVersion</span><span class="p">(</span>
     <span class="nv">myself</span><span class="p">:</span> <span class="kt">MasterData</span><span class="p">,</span> <span class="nv">req</span><span class="p">:</span> <span class="kt">GetCommitVersionRequest</span>
-<span class="p">)</span> <span class="n">async</span> <span class="o">-&gt;</span> <span class="kt">GetCommitVersionReply</span><span class="p">?</span> <span class="p">{</span>
+<span class="p">)</span> <span class="k">async</span> <span class="o">-&gt;</span> <span class="kt">GetCommitVersionReply</span><span class="p">?</span> <span class="p">{</span>
     <span class="c1">// 增加getCommitVersionRequests计数</span>
     <span class="n">myself</span><span class="o">.</span><span class="n">getCommitVersionRequests</span> <span class="o">+=</span> <span class="mi">1</span>
 
@@ -2270,7 +2457,7 @@ Modified by Desgard Duan.</p>
 
     <span class="c1">// ...</span>
     <span class="c1">// 等待直到latestRequestNum至少达到req.requestNum - 1</span>
-    <span class="k">var</span> <span class="nv">latestRequestNum</span> <span class="o">=</span> <span class="k">try</span> <span class="n">await</span> <span class="n">lastVersionReplies</span><span class="o">.</span><span class="n">latestRequestNum</span>
+    <span class="k">var</span> <span class="nv">latestRequestNum</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">lastVersionReplies</span><span class="o">.</span><span class="n">latestRequestNum</span>
         <span class="o">.</span><span class="nf">atLeast</span><span class="p">(</span><span class="kt">VersionMetricHandle</span><span class="o">.</span><span class="kt">ValueType</span><span class="p">(</span><span class="n">req</span><span class="o">.</span><span class="n">requestNum</span> <span class="o">-</span> <span class="kt">UInt64</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>
 
     <span class="c1">// 如果存在请求编号对应的最后回复，则返回该回复</span>
@@ -2328,7 +2515,7 @@ Modified by Desgard Duan.</p>
   <li>第三步，攻击者会调用 <code class="language-plaintext highlighter-rouge">getReward()</code> 方法，这个方法会调用 <code class="language-plaintext highlighter-rouge">_withdrawStakingToken()</code> 方法，其中会返回 <code class="language-plaintext highlighter-rouge">withdrawAmount</code> 这个变量。</li>
 </ul>
 
-<div class="language-rust highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">withdrawAmount</span> <span class="o">=</span> <span class="mi">_</span><span class="n">stakingToken</span><span class="nf">.balanceOf</span><span class="p">(</span><span class="nf">address</span><span class="p">(</span><span class="n">this</span><span class="p">))</span><span class="nf">.sub</span><span class="p">(</span><span class="n">stakingTokenBefore</span><span class="p">);</span>
+<div class="language-rust highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">withdrawAmount</span> <span class="o">=</span> <span class="n">_stakingToken</span><span class="nf">.balanceOf</span><span class="p">(</span><span class="nf">address</span><span class="p">(</span><span class="n">this</span><span class="p">))</span><span class="nf">.sub</span><span class="p">(</span><span class="n">stakingTokenBefore</span><span class="p">);</span>
 </code></pre></div></div>
 
 <p>它会通过 <code class="language-plaintext highlighter-rouge">_stakingToken</code> 也就是我们的 TUSD 总量来计算。而 <code class="language-plaintext highlighter-rouge">withdrawAmount</code> 就是用来传入到 <code class="language-plaintext highlighter-rouge">minter</code> 中，其价值的 30% 为总量负责铸造 HUNNY 代币的数量控制变量，从而造成大量的 <code class="language-plaintext highlighter-rouge">HUNNY</code> 被铸造。</p>
@@ -4766,732 +4953,4 @@ T_{增值税} = \left\{
 <span class="n">plt</span><span class="p">.</span><span class="n">margins</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">plt</span><span class="p">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s">'增值税占总支出比例'</span><span class="p">)</span> <span class="c1">#X轴标签
 </span><span class="n">plt</span><span class="p">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s">"房子年限/年"</span><span class="p">)</span> <span class="c1">#Y轴标签
-</span></code></pre></div></div>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="冬瓜买房笔记" /><category term="数学建模" /><summary type="html"><![CDATA[我给自己定了一个将近 700 天的计划，这就是在上海买房定居。于是开启了研究购房政策、研究小区和板块、研究购房注意事项等一系列的调研和研究。我将这些笔记归档成文章，发表在公众号与大家分享。 今天距离购房还有 665 天。 虽然说二手房的价格便宜，但其实除了购房款以外，还有大大小小的多个税款。当我们累加上这些价格后才是最终的支出价格。 这篇笔记仅适用于上海 2020 年购入二手房的相关政策，其他省份和城市都略有区别。 二手房交易中，这篇我们只关注增值税。 首先，我们先要了解几个概念。 普通住宅认定标准 什么是普通住宅？ 影响上海普通住宅认定标准的三个因素，一是总价，二是面积，三是圈层。 首先，满足以下任意一行条件的即为普通住宅，反之则为非普通住宅： 圈层 面积 总价 内环内 &lt; 140 平米 ≤ 450 万元 内外环之间 &lt; 140 平米 ≤ 310 万元 外环外 &lt; 140 平米 ≤ 230 万元 知道了普通住宅的认定标准后有什么用呢？接下来就是关于普通和非普通的相关征税内容。 增值税及其附加税 当所购房屋为普通住宅的时候，其增值税及其附加税按照下表为征收标准： 年限 征收标准 &lt; 2 年 (税务核定价 ÷ 1.05) × (5% + 0.55%) [2, 5) 年 免征 ≥ 5 年 免征 对应的，非普通住宅有以下的标准： 年限 征收标准 &lt; 2 年 (税务核定价 ÷ 1.05) × (5% + 0.55%) [2, 5) 年 ((税务核定价- 买入价格) ÷ 1.05) × (5% + 0.55%) ≥ 5 年 ((税务核定价 - 买入价格) ÷ 1.05) × (5% + 0.55%) 这里的税务核定价是什么？又是如何确定的呢？ 税务核定价 税务核定价，又被大家称之为二手房过户指导价。它是由当地税务部门确定的，核定价存在的意义主要是“兜底”，简单来说就是当买卖双方的网签价格低于核定价时，税务部门将不再根据网签价（也就是协商好的交易价格） 来确定税基，而是以核定价为标准来确定税基。 所以你应该明白了，核定价明显就是为了对付“阴阳合同”的。是的，它本质上是为了保证税收。 试想一下，如果买卖双方为了避税，网签价定为 1 元，那么这套房子就完全没有任何税费了。 那么税务核定价格一般是多少呢？ 这个数据我在百度和谷歌也检索了很久，没有办法得到一组批量数据来做数据拟合。核定价格一般也不会对外公布，需要自己去税务机关咨询，也只能得到一个大概的数据。 因为在确定房屋的核定价时，要参考地段、面积等诸多因素，所以这个是很难作出表达式来加权表示的。 由于税务核定价一般是用来“兜底”的，所以我们在这篇文章里做计算的时候，假设税务核定价是网签价格的 85% 来计算。 核定价影响贷款额度 虽然在「公积金贷买房能省多少钱」一文中，我们假定了任意房子的总价格 35% 首付，65% 贷款。 但是贷款额度参考的基数其实是税务核定价格，这也就意味着 往往购买二手房，你的首付是要多交一笔的，是大于 35% 的 。这是为什么？我们简单做一下计算： 假设我们想购买的二手房网签总价为 $T_{网签}$ 元 ，且**假设税务核定价是网签价格的 85% **，此时税务核定价格 ： \[\begin{equation} \left\{ \begin{array}{lr} T_{贷款额度} = T_{核定} \times 65\% \notag \\ T_{核定} = T_{网签} \times 85\% \notag \\ \end{array} \\ \right. \end{equation}\] 带入后我们可以推导出： \[\begin{equation} \left\{ \begin{array}{lr} T_{贷款额度} = T_{网签} \times 55.25\% \notag \\ T_{首付} = 1-55.25\% = 44.75\% \notag \\ \end{array} \right. \end{equation}\] 根据我们的假设条件，我们发现首付我们必须要凑够 44.75% 价格的首付，而贷款额度只有 55.25%。 所以很多人都说，因为买了二手房，所以首付要高一些，将近 50%。其实就是上面这个原因。 增值税影响下的购房决策分析 同样的，我们假设网签总价为 $T_{网签}$ 元，且 假设税务核定价是网签价格的 85%。 另外，我从知乎上检索到这么一组数据 「2015-2019 年上海各区房价涨跌情况」。其中我需要用到各个区的二手房年化平均增长率，如下表总结： 区域 二手房价年化平均涨幅 区域 二手房价年化平均涨幅 长宁 13.30% 静安（包含老闸北） 16.04% 虹口 15.79% 闵行 14.02% 黄浦 15.99% 浦东（包含老南汇） 12.55% 普陀 15.81% 徐汇 13.55% 由上述数据我们可以计算出，上海二手房平均年化涨幅为 14.63%。有了涨幅数据之后，我们就可以求出差额的表达式，即 $T_{差额} = (税务核定价- 买入价格)$。当然，这里我们还要假设房屋年限为 $y$ 年 \[\begin{align} T_{差额} &amp;= T_{核定价} - T_{买入价格} \notag \\ \ &amp;= 0.85T_{网签} - T_{网签} \div (1 + 0.1463)^y \notag \\ \end{align}\] 接下来我们来计算增值税的表达式： 当房屋是普通住宅时： \[\begin{equation} T_{增值税} = \left\{ \begin{aligned} &amp; \frac{T_{核定价}}{1.05} \times 5.55\% = 0.04497 · T_{网签} &amp;&amp; (y &lt; 2)\\ &amp; 0 &amp;&amp; (y \geq 2) \end{aligned} \\ \right. \notag \\ \end{equation}\] 当房屋是非普通住宅时： \[\begin{equation} T_{增值税} = \left\{ \begin{aligned} &amp; 0.04497 · T_{网签} &amp;&amp; (y &lt; 2) \notag \\ \\ &amp; (0.85T_{网签} - \frac{T_{网签}}{(1 + 0.1463)^y}) \times 0.0529 &amp;&amp; (y \geq 2) \notag \\ \end{aligned} \right. \notag \\ \end{equation}\] 我们可以看到，当年限小于 2 年的时候，无论是普通住宅还是非普通住宅，其增值税都要支付将近 4.5% 的增值税。且是否是普通住宅对增值税毫无影响。 当年限大于等于 5 年的时候，普通住宅是免征增值税的，而非普通住宅是与年限和网签总价有一定关系的。我们来分析一下。 非普通住宅的年限影响 由于年份 $y$ 是离散的，所以我们将其投影在每一条折线上。以网签价格为横轴变量，来观察增值税与网签价的关系图： 我们可以得到以下结论： 房龄越高，其所得税缴纳越多。这也是可以理解的，因为随着房价的上涨，其差额会逐渐变大。 所得税的增长幅度与年限呈现下降趋势。随着年限增高，增长差值逐渐降低。 增值税占比 有没有什么方法来评估增值税最低的选择策略呢？我个人的想法是使用所占比例来考量。以下是我想的一个方法： \[P_{增值税所占比例} \approx \frac{T_{增值税}}{T_{网签价} + T_{增值税}}\] 为什么这里是约等于呢？因为最后你需要支出的价格除了网签价格外，不仅只有增值税，还有其他的各种税款。 这里仅仅使用增值税来当作基数，可以放大增值税的比重，更能体现问题。 作出图像我们可以发现，当我们购买“低龄”的房子，其所得税所占比例是更底的，5 年的二手房其所得税所占比例均值是 1.79%。 于是乎我们可以大致的计算出房龄与所得税所占比例的大致关系： 那么我们最好的策略是要选择最新的房子吗？其实并不是这样的，因为随着年限的增长，其单价也在逐渐升高。 换句话说，当我总价固定后，随着房龄的降低，其面积是越来越小的。房屋面积是和我们的需求息息相关的。 所以当我们做买房策略的时候，我们需要先确定需求面积和我们所支出的总价，然后尽可能的去购买新房就好了。 由于所得税在这里只能说明部分问题，具体的问题我将在后续的文中来具体分析。 总结 购买二手房时，首付高一些，将近 50%。 其原因是因为税务核算价往往偏低，从而拉低了贷款比重，进而使得首付提高； 当购买非普通住宅时，房龄越高，其所得税缴纳越多。因为随着房价的上涨，其差额会逐渐变大。 所得税的增长幅度与年限呈现下降趋势。随着年限增高，增长差值逐渐降低。 确定需求面积和所支出的总价，尽可能的去购买新房。这与我们的正常认知也是相同的。 相关数据分析代码 以下代码由我个人编写，可在 Jupyter Notebook 环境下直接运行。 """ 网签价与增值税 """ # encoding=utf-8 import numpy as np import math from matplotlib import pyplot import matplotlib.pyplot as plt from IPython.core.pylabtools import figsize # import figsize #figsize(12.5, 4) # 设置 figsize plt.rcParams['savefig.dpi'] = 300 #图片像素 plt.rcParams['figure.dpi'] = 300 #分辨率 # 总价 ths = [i * 125000 for i in range(1, 100)] # 年限 ys = [i for i in range(5, 21)] for y in ys: # 增值税计算 trs = [] for th in ths: tr = (0.85 * th - th / ((1 + 0.1463) ** y)) * 0.0529 trs.append(tr) plt.plot(ths, trs, label=f'{y}年') plt.legend() plt.margins(0) plt.subplots_adjust(bottom=0.10) plt.xlabel('网签价/千万元') #X轴标签 plt.ylabel("增值税/元") #Y轴标签 """ 网签价与增值税占比 """ # 年限 ys = [i for i in range(5, 21)] for y in ys: # 增值税计算 trs = [] for th in ths: tr = (0.85 * th - th / ((1 + 0.1463) ** y)) * 0.0529 trs.append(tr / (th + tr)) print(sum(trs) / len(trs)) if y &gt;= 10: plt.plot(ths, trs, label=f'{y}年') else: plt.plot(ths, trs, marker='*', label=f'{y}年') plt.legend() plt.margins(0) plt.subplots_adjust(bottom=0.10) plt.xlabel('网签价/千万元') #X轴标签 plt.ylabel("所得税占总支出比例") #Y轴标签 """ 房龄与增值税占比 """ p = [ 0.017910502320842965, 0.021189641628359904, 0.024032438906425032, 0.026498963556469416, 0.028640531033586977, 0.030501094013867885, 0.032118385667131544, 0.03352486519307519, 0.034748504347376426, 0.035813445129716175, 0.03674055234381547, 0.03754787981470654, 0.038251065262737784, 0.03886366589974932, 0.03939744452077101, 0.039862614060287876, ] plt.plot(p, y, marker='o') plt.legend() plt.margins(0) plt.xlabel('增值税占总支出比例') #X轴标签 plt.ylabel("房子年限/年") #Y轴标签]]></summary></entry><entry><title type="html">Podfile 的解析逻辑</title><link href="https://www.desgard.com/2020/09/16/cocoapods-story-4.html" rel="alternate" type="text/html" title="Podfile 的解析逻辑" /><published>2020-09-16T00:00:00-08:00</published><updated>2020-09-16T00:00:00-08:00</updated><id>https://www.desgard.com/2020/09/16/cocoapods-story-4</id><content type="html" xml:base="https://www.desgard.com/2020/09/16/cocoapods-story-4.html"><![CDATA[<h1 id="引子">引子</h1>
-
-<p><br />在上文 <a href="/2020/09/02/cocoapods-story-3.html">CocoaPods 命令解析</a> 中，我们通过对 <strong>CLAide</strong> 的源码分析，了解了 CocoaPods 是如何处理 <code class="language-plaintext highlighter-rouge">pod</code> 命令，多级命令又是如何组织和嵌套的，并解释了命令行输出所代表的含义。今天我们开始学习 <code class="language-plaintext highlighter-rouge">Podfile</code> 。<br />
-<br />大多 iOS 工程师最先接触到的 CocoaPods 概念应该是 <code class="language-plaintext highlighter-rouge">Podfile</code>，而 <code class="language-plaintext highlighter-rouge">Podfile</code> 属于 <code class="language-plaintext highlighter-rouge">cocoapods-core</code>（以下简称 <strong>Core</strong>） 的两大概念之一。另外一个则是 <a href="https://guides.cocoapods.org/syntax/podspec.html"><code class="language-plaintext highlighter-rouge">Podspec</code></a> (用于描述 Pod Library 的配置文件)，只有当你需要开发 Pod 组件的时候才会接触。<br />
-<br />在介绍 Podfile 的内容结构之前，必须要谈谈 Xcode 的工程结构。
-<a name="7ae87fa4"></a></p>
-<h1 id="xcode-工程结构">Xcode 工程结构</h1>
-
-<p><br />我们先来看一个极简 Podfile 声明：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">target</span> <span class="s1">'Demo'</span> <span class="k">do</span>
-	<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:path</span> <span class="o">=&gt;</span> <span class="s1">'./Alamofire'</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />它编译后的工程目录如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134156-fe45b615-5b0f-4e71-bd5c-a03cd6b55217.jpeg" alt="" /></p>
-
-<p><br />如你所见 Podfile 的配置是围绕 Xcode 的这些工程结构：**Workspace、Project、Target 及 Build Setting **来展开的。<br />作为包管理工具 CocoaPods 将所管理的 Pods 依赖库组装成一个个 Target，统一放入 <code class="language-plaintext highlighter-rouge">Pods project</code> 中的 <code class="language-plaintext highlighter-rouge">Demo target</code>，并自动配置好 Target 间的依赖关系。<br />
-<br />之后将 <code class="language-plaintext highlighter-rouge">Example</code> 主工程和 <code class="language-plaintext highlighter-rouge">Pods</code> 工程一起打包到新建的 <code class="language-plaintext highlighter-rouge">Example.workspace</code>，配好主工程与 <code class="language-plaintext highlighter-rouge">Pods</code> 工程之间的依赖，完成最终转换。<br />
-<br />接下来，我们来聊一聊这些 Xcode 结构：<br /></p>
-
-<p><a name="9f0655f1"></a></p>
-<h2 id="target---最小可编译单元">Target - 最小可编译单元</h2>
-
-<blockquote>
-  <p>A <a href="https://developer.apple.com/library/archive/featuredarticles/XcodeConcepts/Concept-Targets.html#//apple_ref/doc/uid/TP40009328-CH4-SW1">target</a> specifies a product to build and contains the instructions for building the product from a set of files in a project or workspace.</p>
-</blockquote>
-
-<p><br /><strong>首先是 Target，它作为工程中最小的可编译单元，根据 **<a href="https://www.objc.io/issues/6-build-tools/build-process/#controlling-the-build-process">**Build Phases**</a></strong> 和 <strong><a href="https://developer.apple.com/library/archive/featuredarticles/XcodeConcepts/Concept-Build_Settings.html#//apple_ref/doc/uid/TP40009328-CH6-SW1">**Build Settings**</a></strong> 将源码作为输入，经编译后输出结果产物**。<br />其输出结果可以是链接库、可执行文件或者资源包等，具体细节如下：<br /></p>
-
-<ul>
-  <li>Build Setting：比如指定使用的编译器，目标平台、编译参数、头文件搜索路径等；</li>
-  <li>Build 时的前置依赖、执行的脚本文件；</li>
-  <li>Build 生成目标的签名、Capabilities 等属性；</li>
-  <li>Input：哪些源码或者资源文件会被编译打包；</li>
-  <li>Output：哪些静态库、动态库会被链接；</li>
-</ul>
-
-<p><a name="8fc0f046"></a></p>
-<h2 id="project---targets-的载体">Project - Targets 的载体</h2>
-
-<blockquote>
-  <p>An <a href="https://developer.apple.com/library/archive/featuredarticles/XcodeConcepts/Concept-Projects.html#//apple_ref/doc/uid/TP40009328-CH5-SW1">Xcode project</a> is a repository for all the files, resources, and information required to build one or more software products.</p>
-</blockquote>
-
-<p><br /><strong>Project 就是一个独立的 Xcode 工程，作为一个或多个 Targets 的资源管理器，本身无法被编译。</strong><br />Project 所管理的资源都来自它所包含的 Targets。特点如下：<br /></p>
-
-<ul>
-  <li>至少包含一个或多个可编译的 Target；</li>
-  <li>为所包含的 Targets 定义了一份默认编译选项，如果 Target 有自己的配置，则会覆盖 Project 的预设值；</li>
-  <li>能将其他 Project 作为依赖嵌入其中；</li>
-</ul>
-
-<p><br />下图为 Project 与所包含对 Targets 的关系<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1600222941789-99a85a65-f93f-48ce-92c2-53b85c576bfd.jpeg" alt="" /></p>
-
-<p><a name="be439828"></a></p>
-<h2 id="workspace---容器">Workspace - 容器</h2>
-
-<blockquote>
-  <p>A <a href="https://developer.apple.com/library/archive/featuredarticles/XcodeConcepts/Concept-Workspace.html">workspace</a> is an Xcode document that groups projects</p>
-</blockquote>
-
-<p><br /><strong>作为纯粹的项目容器，Workspace 不参与任何编译链接过程，仅用于管理同层级的 Project</strong>，其特点：<br /></p>
-
-<ul>
-  <li><strong>Workspace 可以包含多个 Projects</strong>；</li>
-  <li>同一个 Workspace 中的 Proejct 文件对于其他 Project 是默认可见的，<strong>这些 Projcts 会共享 <code class="language-plaintext highlighter-rouge">workspace build directory</code></strong> ；</li>
-  <li>一个 Xcode Project 可以被包含在多个不同的 Workspace 中，因为每个 Project 都有独立的 Identity，默认是 Project Name；</li>
-</ul>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134181-70da3da0-70d6-46ff-b9ad-358e77f64466.jpeg" alt="" /></p>
-
-<p><a name="db334362"></a></p>
-<h2 id="scheme---描述-build-过程">Scheme - 描述 Build 过程</h2>
-
-<blockquote>
-  <p>An <a href="https://developer.apple.com/library/archive/featuredarticles/XcodeConcepts/Concept-Schemes.html">Xcode scheme</a> defines a collection of targets to build, a configuration to use when building, and a collection of tests to execute.</p>
-</blockquote>
-
-<p><br /><strong>Scheme 是对于整个 Build 过程的一个抽象</strong>，它描述了 Xcode 应该使用哪种 <a href="https://medium.com/practical-ios-development/some-practical-uses-for-xcode-build-schemes-and-build-configurations-swift-e50d15a1304f">Build Configurations</a> 、执行什么任务、环境参数等来构建我们所需的 Target。<br />
-<br />Scheme 中预设了六个主要过程： <strong>Build、Run、Test、Profile、Analyze、Archive</strong>。包括了我们对 Target 的所有操作，每一个过程都可以单独配置。<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1600222941772-4998de2f-7375-4019-b665-77d5e7692c79.jpeg" alt="" /></p>
-
-<p><a name="CocoaPods-Core"></a></p>
-<h1 id="cocoapods-core">CocoaPods-Core</h1>
-
-<blockquote>
-  <p>The <a href="https://link.zhihu.com/?target=https%3A//github.com/CocoaPods/Core">CocoaPods-Core</a> gem provides support to work with the models of CocoaPods, for example the Podspecs or the Podfile.</p>
-</blockquote>
-
-<p><br />CocoaPods-Core 用于 CocoaPods 中配置文件的解析，包括 <code class="language-plaintext highlighter-rouge">Podfile</code>、<code class="language-plaintext highlighter-rouge">Podspec</code> 以及解析后的依赖锁存文件，如 Podfile.lock 等。<br /></p>
-
-<p><a name="49aa38a1"></a></p>
-<h2 id="cocoapods-core-的文件构成">CocoaPods-Core 的文件构成</h2>
-
-<p><br />照例，我们先通过入口文件 <code class="language-plaintext highlighter-rouge">lib/cocoapods-core.rb</code> 来一窥 Core 项目的主要文件：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">module</span> <span class="nn">Pod</span>
-  <span class="nb">require</span> <span class="s1">'cocoapods-core/gem_version'</span>
-
-  <span class="k">class</span> <span class="nc">PlainInformative</span> <span class="o">&lt;</span> <span class="no">StandardError</span><span class="p">;</span> <span class="k">end</span>
-  <span class="k">class</span> <span class="nc">Informative</span> <span class="o">&lt;</span> <span class="no">PlainInformative</span><span class="p">;</span> <span class="k">end</span>
-
-  <span class="nb">require</span> <span class="s1">'pathname'</span>
-  <span class="nb">require</span> <span class="s1">'cocoapods-core/vendor'</span>
-   
-  <span class="c1"># 用于存储 PodSpec 中的版本号</span>
-  <span class="nb">autoload</span> <span class="ss">:Version</span><span class="p">,</span>        <span class="s1">'cocoapods-core/version'</span>
-  <span class="c1"># pod 的版本限制</span>
-  <span class="nb">autoload</span> <span class="ss">:Requirement</span><span class="p">,</span>    <span class="s1">'cocoapods-core/requirement'</span>
-  <span class="c1"># 配置 Podfile 或 PodSpec 中的 pod 依赖</span>
-  <span class="nb">autoload</span> <span class="ss">:Dependency</span><span class="p">,</span>     <span class="s1">'cocoapods-core/dependency'</span>
-  <span class="c1"># 获取 Github 仓库信息</span>
-  <span class="nb">autoload</span> <span class="ss">:GitHub</span><span class="p">,</span>         <span class="s1">'cocoapods-core/github'</span>
-  <span class="c1"># 处理 HTTP 请求</span>
-  <span class="nb">autoload</span> <span class="ss">:HTTP</span><span class="p">,</span>           <span class="s1">'cocoapods-core/http'</span>
-  <span class="c1"># 记录最终 pod 的依赖信息</span>
-  <span class="nb">autoload</span> <span class="ss">:Lockfile</span><span class="p">,</span>       <span class="s1">'cocoapods-core/lockfile'</span>
-  <span class="c1"># 记录 SDK 的名称和 target 版本</span>
-  <span class="nb">autoload</span> <span class="ss">:Platform</span><span class="p">,</span>       <span class="s1">'cocoapods-core/platform'</span>
-  <span class="c1"># 对应 Podfile 文件的 class</span>
-  <span class="nb">autoload</span> <span class="ss">:Podfile</span><span class="p">,</span>        <span class="s1">'cocoapods-core/podfile'</span>
-  <span class="c1"># 管理 PodSpec 的集合</span>
-  <span class="nb">autoload</span> <span class="ss">:Source</span><span class="p">,</span>         <span class="s1">'cocoapods-core/source'</span>
-  <span class="c1"># 管理基于 CDN 来源的 PodSpec 集合</span>
-  <span class="nb">autoload</span> <span class="ss">:CDNSource</span><span class="p">,</span>      <span class="s1">'cocoapods-core/cdn_source'</span>
-  <span class="c1"># 管理基于 Trunk 来源的 PodSpec 集合</span>
-  <span class="nb">autoload</span> <span class="ss">:TrunkSource</span><span class="p">,</span>    <span class="s1">'cocoapods-core/trunk_source'</span>
-  <span class="c1"># 对应 PodSpec 文件的 class</span>
-  <span class="nb">autoload</span> <span class="ss">:Specification</span><span class="p">,</span>  <span class="s1">'cocoapods-core/specification'</span>
-  <span class="c1"># 将 pod 信息转为 .yml 文件，用于 lockfile 的序列化</span>
-  <span class="nb">autoload</span> <span class="ss">:YAMLHelper</span><span class="p">,</span>     <span class="s1">'cocoapods-core/yaml_helper'</span>
-  <span class="c1"># 记录 pod 依赖类型，是静态库/动态库</span>
-  <span class="nb">autoload</span> <span class="ss">:BuildType</span><span class="p">,</span>      <span class="s1">'cocoapods-core/build_type'</span>
-  
-  <span class="o">...</span>
-
-  <span class="no">Spec</span> <span class="o">=</span> <span class="no">Specification</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />将这些 Model 类按照对应的依赖关系进行划分，层级如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134206-3a7f8fdb-611d-44c1-a2c4-026365408d5e.jpeg" alt="" /></p>
-
-<p><a name="7b11f844"></a></p>
-<h2 id="podfile-的主要数据结构">Podfile 的主要数据结构</h2>
-
-<p><br />先来了解 Podfile 的主要数据结构<br /></p>
-
-<p><a name="Specification"></a></p>
-<h3 id="specification">Specification</h3>
-
-<blockquote>
-  <p>The Specification provides a DSL to describe a Pod. A pod is defined as a library originating from a source. A specification can support detailed attributes for modules of code  through subspecs.</p>
-</blockquote>
-
-<p><br />Specification 即存储 <code class="language-plaintext highlighter-rouge">PodSpec</code> 的内容，是用于<strong>描述一个 Pod 库的源代码和资源将如何被打包编译成链接库或 framework</strong>，后续将会介绍更多的细节。<br /></p>
-
-<p><a name="TargetDefinition"></a></p>
-<h3 id="targetdefinition">TargetDefinition</h3>
-
-<blockquote>
-  <p>The TargetDefinition stores the information of a CocoaPods static library. The target definition can be linked with one or more targets of the user project.</p>
-</blockquote>
-
-<p><br /><code class="language-plaintext highlighter-rouge">TargetDefinition</code> 是一个多叉树结构，每个节点记录着 <code class="language-plaintext highlighter-rouge">Podfile</code> 中定义的 Pod 的 Source 来源、Build Setting、Pod 子依赖等。该树的根节点指向 <code class="language-plaintext highlighter-rouge">Podfile</code>，而 <code class="language-plaintext highlighter-rouge">Podfile</code> 中的 <code class="language-plaintext highlighter-rouge">root_target_definitions</code> 则记录着所有的 <code class="language-plaintext highlighter-rouge">TargetDefinition</code> 的根节点，正常情况下该 list 中只有一个 root 即 <code class="language-plaintext highlighter-rouge">**Pods.project**</code>。<br />
-<br />为了便于阅读，简化了大量的 DSL 配置相关的方法和属性并对代码顺序做了调整，大致结构如下：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">module</span> <span class="nn">Pod</span>
-  <span class="k">class</span> <span class="nc">Podfile</span>
-    <span class="k">class</span> <span class="nc">TargetDefinition</span>
-		<span class="c1"># 父节点: TargetDefinition 或者 Podfile</span>
-      <span class="nb">attr_reader</span> <span class="ss">:parent</span>
-      <span class="c1"># 子节点: TargetDefinition</span>
-      <span class="nb">attr_reader</span> <span class="ss">:children</span>
-      <span class="c1"># 记录 tareget 的配置信息</span>
-      <span class="nb">attr_accessor</span> <span class="ss">:internal_hash</span>
-
-      <span class="k">def</span> <span class="nf">root?</span>
-        <span class="n">parent</span><span class="p">.</span><span class="nf">is_a?</span><span class="p">(</span><span class="no">Podfile</span><span class="p">)</span> <span class="o">||</span> <span class="n">parent</span><span class="p">.</span><span class="nf">nil?</span>
-      <span class="k">end</span>
-
-      <span class="k">def</span> <span class="nf">root</span>
-        <span class="k">if</span> <span class="n">root?</span>
-          <span class="nb">self</span>
-        <span class="k">else</span>
-          <span class="n">parent</span><span class="p">.</span><span class="nf">root</span>
-        <span class="k">end</span>
-      <span class="k">end</span>
-
-      <span class="k">def</span> <span class="nf">podfile</span>
-        <span class="n">root</span><span class="p">.</span><span class="nf">parent</span>
-      <span class="k">end</span>
-       
-      <span class="c1"># ...</span>
-  <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />对应上一节 Xcode 工程结构中的 <code class="language-plaintext highlighter-rouge">Podfile</code> 关系如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134189-fdfc2639-938d-47c7-ad69-1a8141502f8f.jpeg" alt="" /></p>
-
-<p><br />CocoaPods 正是巧妙利用了 Xcode 工程结构的特点，引入  <code class="language-plaintext highlighter-rouge">Pods.project</code> 这一中间层，将主工程的 Pods 依赖全部转接到 <code class="language-plaintext highlighter-rouge">Pods.project</code> 上，最后再将 <code class="language-plaintext highlighter-rouge">Pods.project</code> 作为主项目的依赖。尽管这么做也受到了一些质疑和诟病（所谓的侵入性太强），但笔者的观点是，正得益于 <code class="language-plaintext highlighter-rouge">Pods.project</code> 这一设计隔绝了第三方依赖库对于主项目的频繁更改，也便于后续的管理和更新，体现了软件工程中的<strong>开放-关闭原则</strong>。<br />
-<br />比如，在 Pod 1.7.0 版本中支持的 <strong><a href="http://blog.cocoapods.org/CocoaPods-1.7.0-beta/">Multiple Xcodeproj Generation</a></strong> 就是解决随着项目的迭代而日益增大的 <code class="language-plaintext highlighter-rouge">Pods</code> project 的问题。试想当你的项目中存在上百个依赖库，每个依赖库的变更都会影响到你的主工程，这将是非常可怕的问题。<br /></p>
-
-<p><a name="Podfile"></a></p>
-<h3 id="podfile">Podfile</h3>
-
-<blockquote>
-  <p>The Podfile is a specification that describes the dependencies of the targets of one or more Xcode projects.</p>
-</blockquote>
-
-<p><br /><code class="language-plaintext highlighter-rouge">Podfile</code> 是用于描述一个或多个 Xcode Project 中各个 Targets 之间的依赖关系。<br />
-<br />这些 Targets 的依赖关系对应的就是 <code class="language-plaintext highlighter-rouge">TargetDefinition</code> 树中的各子节点的层级关系。如前面所说，<strong>有了 <code class="language-plaintext highlighter-rouge">Podfile</code> 这个根节点的指向，仅需对依赖树进行遍历，就能轻松获取完整的依赖关系</strong>。<br />
-<br />有了这层依赖树，对于某个 <code class="language-plaintext highlighter-rouge">Pod</code> 库的更新即是对树节点的更新，便可轻松的分析出此次更新涉及的影响。<br />
-<br />简化调整后的 Podfile 代码如下：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">require</span> <span class="s1">'cocoapods-core/podfile/dsl'</span>
-<span class="nb">require</span> <span class="s1">'cocoapods-core/podfile/target_definition'</span>
-
-<span class="k">module</span> <span class="nn">Pod</span>
-  <span class="k">class</span> <span class="nc">Podfile</span>
-
-    <span class="kp">include</span> <span class="no">Pod</span><span class="o">::</span><span class="no">Podfile</span><span class="o">::</span><span class="no">DSL</span>
-    <span class="c1"># podfile 路径</span>
-    <span class="nb">attr_accessor</span> <span class="ss">:defined_in_file</span>
-    <span class="c1"># 所有的 TargetDefinition 的根节点, 正常只有一个，即 Pods.project target</span>
-    <span class="nb">attr_accessor</span> <span class="ss">:root_target_definitions</span>
-    <span class="c1"># 记录 Pods.project 项目的配置信息</span>
-    <span class="nb">attr_accessor</span> <span class="ss">:internal_hash</span>
-    <span class="c1"># 当前 DSL 解析使用的 TargetDefinition</span>
-    <span class="nb">attr_accessor</span> <span class="ss">:current_target_definition</span>
-
-    <span class="c1"># ...</span>
-  <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />直接看 <code class="language-plaintext highlighter-rouge">dsl.rb</code>，该文件内部定义了 Podfile DSL 支持的所有方法。通过 <strong>include</strong> 的使用将 <code class="language-plaintext highlighter-rouge">Pod::Podfile::DSL</code> 模块 Mix-in 后插入到 Podfile 类中。<br />想了解更多 Mix-in 特性，移步 <a href="https://mp.weixin.qq.com/s?__biz=MzA5MTM1NTc2Ng==&amp;mid=2458324049&amp;idx=1&amp;sn=8de53f46fbc52427cdb660b427cb8226&amp;chksm=870e0348b0798a5ed6d14715cc4a1af93cd168a5e15198acfb3b84ea49506b0f815fa891d683&amp;token=883887783&amp;lang=zh_CN#rd">Ruby 特性之 Mix-in</a>。<br /></p>
-
-<p><a name="Lockfile"></a></p>
-<h3 id="lockfile">Lockfile</h3>
-
-<blockquote>
-  <p>The Lockfile stores information about the pods that were installed by  CocoaPods.</p>
-</blockquote>
-
-<p><br /><strong>Lockfile，顾名思义是用于记录最后一次 CocoaPods 所安装的 Pod 依赖库版本的信息快照。也就是生成的 **<code class="language-plaintext highlighter-rouge">Podfile.lock</code></strong>。**<br />
-<br />在 <code class="language-plaintext highlighter-rouge">pod install</code> 过程，Podfile 会结合它来确认最终所安装的 Pod 版本，固定 Pod 依赖库版本防止其自动更新。Lockfile 也作为 Pods 状态清单 (mainfest)，用于记录安装过程的中哪些 Pod 需要被删除或安装或更新等。<br />
-<br />以开头的 Podfile 经 <code class="language-plaintext highlighter-rouge">pod install</code> 所生成的 <code class="language-plaintext highlighter-rouge">Podfile.lock</code> 为例：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="no">PODS</span><span class="p">:</span>
-  <span class="o">-</span> <span class="no">Alamofire</span> <span class="p">(</span><span class="mf">4.6</span><span class="o">.</span><span class="mi">0</span><span class="p">)</span>
-
-<span class="no">DEPENDENCIES</span><span class="p">:</span>
-  <span class="o">-</span> <span class="no">Alamofire</span> <span class="p">(</span><span class="n">from</span> <span class="sb">`./Alamofire`</span><span class="p">)</span>
-
-<span class="no">EXTERNAL</span> <span class="no">SOURCES</span><span class="p">:</span>
-  <span class="no">Alamofire</span><span class="p">:</span>
-    <span class="ss">:path</span><span class="p">:</span> <span class="s2">"./Alamofire"</span>
-
-<span class="no">SPEC</span> <span class="no">CHECKSUMS</span><span class="p">:</span>
-  <span class="no">Alamofire</span><span class="p">:</span> <span class="mi">0</span><span class="n">dda98a0ed7eec4bdcd5fe3cdd35fcd2b3022825</span>
-
-<span class="no">PODFILE</span> <span class="no">CHECKSUM</span><span class="p">:</span> <span class="n">da12cc12a30cfb48ebc5d14e8f51737ab65e8241</span>
-
-<span class="no">COCOAPODS</span><span class="p">:</span> <span class="mf">1.10</span><span class="o">.</span><span class="mi">0</span><span class="p">.</span><span class="nf">beta</span><span class="o">.</span><span class="mi">2</span>
-</code></pre></div></div>
-
-<p><br />我们来分析一下，通过该 Lockfile 能够获取哪些信息：</p>
-
-<table>
-  <thead>
-    <tr>
-      <th><strong>Key</strong></th>
-      <th><strong>含义</strong></th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>PODS</strong></td>
-      <td>记录所有 Pod 库的具体安装版本号</td>
-    </tr>
-    <tr>
-      <td><strong>DEPENDENCIES</strong></td>
-      <td>记录各 Pod 库之间的相互依赖关系，由于这里只有 Alamofire 且它无其他依赖，暂时无关看出区别</td>
-    </tr>
-    <tr>
-      <td><strong>EXTERNAL SOURCES</strong></td>
-      <td>记录部分通过外部源的 Pod 库（Git 引入、Path 引入）</td>
-    </tr>
-    <tr>
-      <td><strong>SPEC CHECKSUMS</strong></td>
-      <td>记录当前各 Pod 库的 Podspec 文件 Hash 值，其实就是文件的 md5</td>
-    </tr>
-    <tr>
-      <td><strong>PODFILE CHECKSUM</strong></td>
-      <td>记录 Podfile 文件的 Hash 值，同样是 md5，确认是否有变更</td>
-    </tr>
-    <tr>
-      <td><strong>COCOAPODS</strong></td>
-      <td>记录上次所使用的 CocoaPods 版本</td>
-    </tr>
-  </tbody>
-</table>
-
-<p><a name="80b7b70d"></a></p>
-<h2 id="podfile-内容加载">Podfile 内容加载</h2>
-
-<p><a name="8d8c5129"></a></p>
-<h3 id="podfile-文件类型">Podfile 文件类型</h3>
-
-<p><br />你可以在 CocoaPods 的 <code class="language-plaintext highlighter-rouge">/lib/cocoapods/config.rb</code> 找到 Podfile 所支持的文件类型：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="no">PODFILE_NAMES</span> <span class="o">=</span> <span class="p">[</span>
-   <span class="s1">'CocoaPods.podfile.yaml'</span><span class="p">,</span>
-   <span class="s1">'CocoaPods.podfile'</span><span class="p">,</span>
-   <span class="s1">'Podfile'</span><span class="p">,</span>
-   <span class="s1">'Podfile.rb'</span><span class="p">,</span>
-<span class="p">].</span><span class="nf">freeze</span>
-</code></pre></div></div>
-
-<p><br />CocoaPods 按照上述命名优先级来查找工程目录下所对应的 Podfile 文件。当发现目录中存在 <strong>CocoaPods.podfile.yaml</strong> 文件时会优先加载。很多同学可能只知道到 Podfile 支持 Ruby 的文件格式，而不了解它还支持了 YAML 格式。YAML 是 <code class="language-plaintext highlighter-rouge">YAML Ain't Markup Language</code> 的缩写，其 <a href="https://yaml.org/">官方定义</a>：<br /></p>
-
-<blockquote>
-  <p>YAML is a human friendly data serialization standard for all programming languages.</p>
-</blockquote>
-
-<p><br />它是一种面向工程师友好的序列化语言。我们的 Lockfile 文件就是以 YAML 格式写入 <code class="language-plaintext highlighter-rouge">Podfile.lock</code> 中的。<br /></p>
-
-<p><a name="93616363"></a></p>
-<h3 id="podfile-文件读取">Podfile 文件读取</h3>
-
-<p><br />回到 <code class="language-plaintext highlighter-rouge">lib/cocoapods-core/podfile.rb</code> 来看读取方法：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">module</span> <span class="nn">Pod</span>
-
-  <span class="k">class</span> <span class="nc">Podfile</span>
-
-    <span class="kp">include</span> <span class="no">Pod</span><span class="o">::</span><span class="no">Podfile</span><span class="o">::</span><span class="no">DSL</span>
-
-    <span class="k">def</span> <span class="nc">self</span><span class="o">.</span><span class="nf">from_file</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-      <span class="n">path</span> <span class="o">=</span> <span class="no">Pathname</span><span class="p">.</span><span class="nf">new</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-      <span class="k">unless</span> <span class="n">path</span><span class="p">.</span><span class="nf">exist?</span>
-        <span class="k">raise</span> <span class="no">Informative</span><span class="p">,</span> <span class="s2">"No Podfile exists at path `</span><span class="si">#{</span><span class="n">path</span><span class="si">}</span><span class="s2">`."</span>
-      <span class="k">end</span>
-			<span class="c1"># 这里我们可以看出，Podfile 目前已经支持了结尾是 .podfile 和 .rb 后缀的文件名</span>
-      <span class="c1"># 其实是为了改善很多编译器使用文件后缀来确认 filetype，比如 vim</span>
-      <span class="c1"># 相比与 Podfile 这个文件名要更加的友好</span>
-      <span class="k">case</span> <span class="n">path</span><span class="p">.</span><span class="nf">extname</span>
-      <span class="k">when</span> <span class="s1">''</span><span class="p">,</span> <span class="s1">'.podfile'</span><span class="p">,</span> <span class="s1">'.rb'</span>
-        <span class="no">Podfile</span><span class="p">.</span><span class="nf">from_ruby</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-      <span class="k">when</span> <span class="s1">'.yaml'</span>
-        <span class="c1"># 现在也支持了 .yaml 格式</span>
-        <span class="no">Podfile</span><span class="p">.</span><span class="nf">from_yaml</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-      <span class="k">else</span>
-        <span class="k">raise</span> <span class="no">Informative</span><span class="p">,</span> <span class="s2">"Unsupported Podfile format `</span><span class="si">#{</span><span class="n">path</span><span class="si">}</span><span class="s2">`."</span>
-      <span class="k">end</span>
-    <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br /><code class="language-plaintext highlighter-rouge">from_file</code> 在 <code class="language-plaintext highlighter-rouge">pod install</code> 命令执行后的 <code class="language-plaintext highlighter-rouge">verify_podfile_exists!</code> 中被调用的：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nf">verify_podfile_exists!</span>
-    <span class="k">unless</span> <span class="n">config</span><span class="p">.</span><span class="nf">podfile</span>
-        <span class="k">raise</span> <span class="no">Informative</span><span class="p">,</span> <span class="s2">"No `Podfile' found in the project directory."</span>
-    <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />而 Podfile 文件的读取就是 <code class="language-plaintext highlighter-rouge">config.podfile</code>  里触发的，代码在 CocoaPods 的 <code class="language-plaintext highlighter-rouge">config.rb</code> 文件中：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nf">podfile_path_in_dir</span><span class="p">(</span><span class="n">dir</span><span class="p">)</span>
-    <span class="no">PODFILE_NAMES</span><span class="p">.</span><span class="nf">each</span> <span class="k">do</span> <span class="o">|</span><span class="n">filename</span><span class="o">|</span>
-        <span class="n">candidate</span> <span class="o">=</span> <span class="n">dir</span> <span class="o">+</span> <span class="n">filename</span>
-        <span class="k">if</span> <span class="n">candidate</span><span class="p">.</span><span class="nf">file?</span>
-        <span class="k">return</span> <span class="n">candidate</span>
-        <span class="k">end</span>
-    <span class="k">end</span>
-    <span class="kp">nil</span>
-<span class="k">end</span>
-
-<span class="k">def</span> <span class="nf">podfile_path</span>
-    <span class="vi">@podfile_path</span> <span class="o">||=</span> <span class="n">podfile_path_in_dir</span><span class="p">(</span><span class="n">installation_root</span><span class="p">)</span>
-<span class="k">end</span>
-
-<span class="k">def</span> <span class="nf">podfile</span>
-    <span class="vi">@podfile</span> <span class="o">||=</span> <span class="no">Podfile</span><span class="p">.</span><span class="nf">from_file</span><span class="p">(</span><span class="n">podfile_path</span><span class="p">)</span> <span class="k">if</span> <span class="n">podfile_path</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />这里的方法 <code class="language-plaintext highlighter-rouge">podfile</code> 和 <code class="language-plaintext highlighter-rouge">podfile_path</code> 都是 lazy 加载的。最后 Core 的 <code class="language-plaintext highlighter-rouge">from_file</code> 将依据目录下的 <code class="language-plaintext highlighter-rouge">Podfile</code> 文件类型选择调用 <code class="language-plaintext highlighter-rouge">from_yaml</code> 或者 <code class="language-plaintext highlighter-rouge">from_ruby</code>。<br />
-<br />从 <code class="language-plaintext highlighter-rouge">Pod::Command::Install</code> 命令到 Podfile 文件加载的调用栈如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134203-782e510d-c084-4b57-98fe-970f5a38cc79.jpeg" alt="" /></p>
-
-<p><a name="28797697"></a></p>
-<h3 id="podfile-from-ruby-解析">Podfile From Ruby 解析</h3>
-
-<p><br />当我们通过 <code class="language-plaintext highlighter-rouge">pod init</code> 来初始化 CocoaPods 项目时，默认生成的 Podfile 名称就是 <code class="language-plaintext highlighter-rouge">Podfile</code>，那就从 <code class="language-plaintext highlighter-rouge">Podfile.from_ruby</code> 开始。<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nc">self</span><span class="o">.</span><span class="nf">from_ruby</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">contents</span> <span class="o">=</span> <span class="kp">nil</span><span class="p">)</span>
-    <span class="c1"># ①</span>
-    <span class="n">contents</span> <span class="o">||=</span> <span class="no">File</span><span class="p">.</span><span class="nf">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s1">'r:utf-8'</span><span class="p">,</span> <span class="o">&amp;</span><span class="ss">:read</span><span class="p">)</span>
-    <span class="c1"># 兼容 1.9 版本的 Rubinius 中的编码问题</span>
-    <span class="k">if</span> <span class="n">contents</span><span class="p">.</span><span class="nf">respond_to?</span><span class="p">(</span><span class="ss">:encoding</span><span class="p">)</span> <span class="o">&amp;&amp;</span> <span class="n">contents</span><span class="p">.</span><span class="nf">encoding</span><span class="p">.</span><span class="nf">name</span> <span class="o">!=</span> <span class="s1">'UTF-8'</span>
-        <span class="n">contents</span><span class="p">.</span><span class="nf">encode!</span><span class="p">(</span><span class="s1">'UTF-8'</span><span class="p">)</span>
-    <span class="k">end</span>
-
-    <span class="c1"># 对 Podfile 中不规范的单引号或双引号进行检查，并进行自动修正，及抛出错误</span>
-    <span class="k">if</span> <span class="n">contents</span><span class="p">.</span><span class="nf">tr!</span><span class="p">(</span><span class="s1">'“”‘’‛'</span><span class="p">,</span> <span class="sx">%(""''')</span><span class="p">)</span>
-        <span class="no">CoreUI</span><span class="p">.</span><span class="nf">warn</span> <span class="s2">"..."</span>
-    <span class="k">end</span>
-    <span class="c1"># ②</span>
-    <span class="n">podfile</span> <span class="o">=</span> <span class="no">Podfile</span><span class="p">.</span><span class="nf">new</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">do</span>
-        <span class="k">begin</span>
-	        <span class="nb">eval</span><span class="p">(</span><span class="n">contents</span><span class="p">,</span> <span class="kp">nil</span><span class="p">,</span> <span class="n">path</span><span class="p">.</span><span class="nf">to_s</span><span class="p">)</span>
-        <span class="k">rescue</span> <span class="no">Exception</span> <span class="o">=&gt;</span> <span class="n">e</span>
-	        <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid `</span><span class="si">#{</span><span class="n">path</span><span class="p">.</span><span class="nf">basename</span><span class="si">}</span><span class="s2">` file: </span><span class="si">#{</span><span class="n">e</span><span class="p">.</span><span class="nf">message</span><span class="si">}</span><span class="s2">"</span>
-   	     <span class="k">raise</span> <span class="no">DSLError</span><span class="p">.</span><span class="nf">new</span><span class="p">(</span><span class="n">message</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">contents</span><span class="p">)</span>
-        <span class="k">end</span>
-    <span class="k">end</span>
-    <span class="n">podfile</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br /><strong>①</strong> 是对 Podfile 内容的读取和编码，同时对可能出现的单引号和双引号的匹配问题进行了修正。<br /><strong>②</strong> 以 <code class="language-plaintext highlighter-rouge">path</code> 和 <code class="language-plaintext highlighter-rouge">block</code> 为入参进行 <code class="language-plaintext highlighter-rouge">podfile</code> 类的初始化并将其放回，保存在全局的 <code class="language-plaintext highlighter-rouge">config.podfile</code> 中。<br /></p>
-
-<blockquote>
-  <p>Tips: 如果要在 Ruby 对象的初始化中传入参数，需要重载 Object 的 <a href="https://ruby-doc.org/docs/ruby-doc-bundle/UsersGuide/rg/objinitialization.html">initialize</a> 方法，这里的 Podfile.new(…) 本质上是 <code class="language-plaintext highlighter-rouge">initialize</code> 的方法调用。</p>
-</blockquote>
-
-<p><br /><code class="language-plaintext highlighter-rouge">initialize</code> 方法所传入的尾随闭包 <code class="language-plaintext highlighter-rouge">block</code> 的核心在于内部的 <code class="language-plaintext highlighter-rouge">eval</code> 函数（在 <a href="https://zhuanlan.zhihu.com/p/187272448">CocoaPods 核心组件</a> 中有提到）：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">eval</span><span class="p">(</span><span class="n">contents</span><span class="p">,</span> <span class="kp">nil</span><span class="p">,</span> <span class="n">path</span><span class="p">.</span><span class="nf">to_s</span><span class="p">)</span>
-</code></pre></div></div>
-
-<p><br />它将 Podfile 中的文本内容转化为方法执行，也就是说里面的参数是一段 Ruby 的代码字符串，通过 <code class="language-plaintext highlighter-rouge">eval</code> 方法可以直接执行。<br />继续看 Podfile 的 <code class="language-plaintext highlighter-rouge">initialize</code> 方法：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nf">initialize</span><span class="p">(</span><span class="n">defined_in_file</span> <span class="o">=</span> <span class="kp">nil</span><span class="p">,</span> <span class="n">internal_hash</span> <span class="o">=</span> <span class="p">{},</span> <span class="o">&amp;</span><span class="n">block</span><span class="p">)</span>
-    <span class="nb">self</span><span class="p">.</span><span class="nf">defined_in_file</span> <span class="o">=</span> <span class="n">defined_in_file</span>
-    <span class="vi">@internal_hash</span> <span class="o">=</span> <span class="n">internal_hash</span>
-    <span class="k">if</span> <span class="n">block</span>
-        <span class="n">default_target_def</span> <span class="o">=</span> <span class="no">TargetDefinition</span><span class="p">.</span><span class="nf">new</span><span class="p">(</span><span class="s1">'Pods'</span><span class="p">,</span> <span class="nb">self</span><span class="p">)</span>
-        <span class="n">default_target_def</span><span class="p">.</span><span class="nf">abstract</span> <span class="o">=</span> <span class="kp">true</span>
-        <span class="vi">@root_target_definitions</span> <span class="o">=</span> <span class="p">[</span><span class="n">default_target_def</span><span class="p">]</span>
-        <span class="vi">@current_target_definition</span> <span class="o">=</span> <span class="n">default_target_def</span>
-        <span class="nb">instance_eval</span><span class="p">(</span><span class="o">&amp;</span><span class="n">block</span><span class="p">)</span>
-    <span class="k">else</span>
-        <span class="vi">@root_target_definitions</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />它定义了三个参数：</p>
-
-<table>
-  <thead>
-    <tr>
-      <th>参数</th>
-      <th>定义</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>defined_in_file</strong></td>
-      <td><code class="language-plaintext highlighter-rouge">Podfile</code> 文件路径</td>
-    </tr>
-    <tr>
-      <td><strong>internal_hash</strong></td>
-      <td>通过 yaml 序列化得到的 <code class="language-plaintext highlighter-rouge">Podfile</code> 配置信息，保存在 <code class="language-plaintext highlighter-rouge">internal_hash</code> 中</td>
-    </tr>
-    <tr>
-      <td><strong>block</strong></td>
-      <td>用于映射 <code class="language-plaintext highlighter-rouge">Podfile</code> 的 DSL 配置</td>
-    </tr>
-  </tbody>
-</table>
-
-<blockquote>
-  <p>需要注意的是，通过 <code class="language-plaintext highlighter-rouge">from_ruby</code> 初始化的 <code class="language-plaintext highlighter-rouge">Podfile</code> 只传入了参数 1 和 3，参数 2 <code class="language-plaintext highlighter-rouge">internal_hash</code> 则是提供给 <code class="language-plaintext highlighter-rouge">from_yaml</code> 的。</p>
-</blockquote>
-
-<p><br />当 <code class="language-plaintext highlighter-rouge">block</code> 存在，会初始化名为 <code class="language-plaintext highlighter-rouge">Pods</code> 的 TargetDefinition 对象，用于保存 <code class="language-plaintext highlighter-rouge">Pods project</code> 的相关信息和 Pod 依赖。然后调用 <em><a href="https://ruby-doc.org/core-2.7.0/BasicObject.html">instance_eval</a></em> 执行传入的 <code class="language-plaintext highlighter-rouge">block</code>，将 Podfile 的 DSL 内容转换成对应的方法和参数，最终将参数存入 <code class="language-plaintext highlighter-rouge">internal_hash</code> 和对应的 <code class="language-plaintext highlighter-rouge">target_definitions</code> 中。<br /></p>
-
-<blockquote>
-  <p>Tips: 在 Ruby 中存在两种不同的方式来执行代码块 <code class="language-plaintext highlighter-rouge">block</code>，分别是 <code class="language-plaintext highlighter-rouge">instance_eval</code> 和 <code class="language-plaintext highlighter-rouge">class_eval</code>。
-<code class="language-plaintext highlighter-rouge">class_eval</code> 的执行上下文与调用类相关，调用者是类名或者模块名，而 <code class="language-plaintext highlighter-rouge">instance_eval</code> 的调用者可以是类的实例或者类本身。细节看 <a href="https://stackoverflow.com/questions/900419/how-to-understand-the-difference-between-class-eval-and-instance-eval">StackoverFlow</a>。</p>
-</blockquote>
-
-<p><a name="434ab4f0"></a></p>
-<h3 id="podfile-from-yaml-解析">Podfile From YAML 解析</h3>
-
-<p><br />YAML 格式的 Podfile 加载需要借助 <strong>YAMLHelper</strong> 类来完成，YAMLHelper 则是基于 <a href="https://github.com/ruby/yaml">yaml</a> 的简单封装。<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nc">self</span><span class="o">.</span><span class="nf">from_yaml</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-    <span class="n">string</span> <span class="o">=</span> <span class="no">File</span><span class="p">.</span><span class="nf">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s1">'r:utf-8'</span><span class="p">,</span> <span class="o">&amp;</span><span class="ss">:read</span><span class="p">)</span>
-  
-    <span class="c1"># 为了解决 Rubinius incomplete encoding in 1.9 mode</span>
-  	<span class="c1"># https://github.com/rubinius/rubinius/issues/1539</span>
-    <span class="k">if</span> <span class="n">string</span><span class="p">.</span><span class="nf">respond_to?</span><span class="p">(</span><span class="ss">:encoding</span><span class="p">)</span> <span class="o">&amp;&amp;</span> <span class="n">string</span><span class="p">.</span><span class="nf">encoding</span><span class="p">.</span><span class="nf">name</span> <span class="o">!=</span> <span class="s1">'UTF-8'</span>
-        <span class="n">string</span><span class="p">.</span><span class="nf">encode!</span><span class="p">(</span><span class="s1">'UTF-8'</span><span class="p">)</span>
-    <span class="k">end</span>
-    <span class="nb">hash</span> <span class="o">=</span> <span class="no">YAMLHelper</span><span class="p">.</span><span class="nf">load_string</span><span class="p">(</span><span class="n">string</span><span class="p">)</span>
-    <span class="n">from_hash</span><span class="p">(</span><span class="nb">hash</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
-<span class="k">end</span>
-
-<span class="k">def</span> <span class="nc">self</span><span class="o">.</span><span class="nf">from_hash</span><span class="p">(</span><span class="nb">hash</span><span class="p">,</span> <span class="n">path</span> <span class="o">=</span> <span class="kp">nil</span><span class="p">)</span>
-    <span class="n">internal_hash</span> <span class="o">=</span> <span class="nb">hash</span><span class="p">.</span><span class="nf">dup</span>
-    <span class="n">target_definitions</span> <span class="o">=</span> <span class="n">internal_hash</span><span class="p">.</span><span class="nf">delete</span><span class="p">(</span><span class="s1">'target_definitions'</span><span class="p">)</span> <span class="o">||</span> <span class="p">[]</span>
-    <span class="n">podfile</span> <span class="o">=</span> <span class="no">Podfile</span><span class="p">.</span><span class="nf">new</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">internal_hash</span><span class="p">)</span>
-    <span class="n">target_definitions</span><span class="p">.</span><span class="nf">each</span> <span class="k">do</span> <span class="o">|</span><span class="n">definition_hash</span><span class="o">|</span>
-        <span class="n">definition</span> <span class="o">=</span> <span class="no">TargetDefinition</span><span class="p">.</span><span class="nf">from_hash</span><span class="p">(</span><span class="n">definition_hash</span><span class="p">,</span> <span class="n">podfile</span><span class="p">)</span>
-        <span class="n">podfile</span><span class="p">.</span><span class="nf">root_target_definitions</span> <span class="o">&lt;&lt;</span> <span class="n">definition</span>
-    <span class="k">end</span>
-    <span class="n">podfile</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />通过 <code class="language-plaintext highlighter-rouge">from_yaml</code> 将文件内容转成 Ruby hash 后转入 <code class="language-plaintext highlighter-rouge">from_hash</code> 方法。<br />
-<br />区别于 <code class="language-plaintext highlighter-rouge">from_ruby</code>，这里调用的 <code class="language-plaintext highlighter-rouge">initialize</code> 将读取的 hash 直接存入 <code class="language-plaintext highlighter-rouge">internal_hash</code>，然后利用 <code class="language-plaintext highlighter-rouge">TargetDefinition.from_hash</code> 来完成的 hash 内容到 targets 的转换，因此，这里无需传入 block 进行 DSL 解析和方法转换。<br /></p>
-
-<p><a name="32e84827"></a></p>
-<h2 id="podfile-内容解析">Podfile 内容解析</h2>
-
-<p><br />前面提到 Podfile 的内容最终保存在 <code class="language-plaintext highlighter-rouge">internal_hash</code> 和 <code class="language-plaintext highlighter-rouge">target_definitions</code> 中，本质上都是使用了 <code class="language-plaintext highlighter-rouge">hash</code> 来保存数据。由于 YAML 文件格式的 Podfile 加载后就是 hash 对象，无需过多加工。唯一需要处理的是递归调用 TargetDefinition 的 <code class="language-plaintext highlighter-rouge">from_hash</code> 方法来解析 target 子节点的数据。<br />
-<br />因此，接下来的内容解析主要针对 Ruby 文件格式的 DSL 解析，我们以 <code class="language-plaintext highlighter-rouge">pod</code> 方法为例：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">target</span> <span class="s1">'Example'</span> <span class="k">do</span>
-	<span class="n">pod</span> <span class="s1">'Alamofire'</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />当解析到 <code class="language-plaintext highlighter-rouge">pod 'Alamofire'</code> 时，会先通过 <code class="language-plaintext highlighter-rouge">eval(contents, nil, path.to_s</code> 将其转换为 <code class="language-plaintext highlighter-rouge">dsl.rb</code> 中的方法：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nf">pod</span><span class="p">(</span><span class="nb">name</span> <span class="o">=</span> <span class="kp">nil</span><span class="p">,</span> <span class="o">*</span><span class="n">requirements</span><span class="p">)</span>
-    <span class="k">unless</span> <span class="nb">name</span>
-        <span class="k">raise</span> <span class="no">StandardError</span><span class="p">,</span> <span class="s1">'A dependency requires a name.'</span>
-    <span class="k">end</span>
-    <span class="n">current_target_definition</span><span class="p">.</span><span class="nf">store_pod</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="o">*</span><span class="n">requirements</span><span class="p">)</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />name 为 Alamofire，由于我们没有指定对应的 Alamofire 版本，默认会使用最新版本。<code class="language-plaintext highlighter-rouge">requirements</code>  是控制 该 pod 来源获取或者 pod target 的编译选项等，例如：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="s1">'0.9'</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:modular_headers</span> <span class="o">=&gt;</span> <span class="kp">true</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:configurations</span> <span class="o">=&gt;</span> <span class="p">[</span><span class="s1">'Debug'</span><span class="p">,</span> <span class="s1">'Beta'</span><span class="p">]</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:source</span> <span class="o">=&gt;</span> <span class="s1">'https://github.com/CocoaPods/Specs.git'</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:subspecs</span> <span class="o">=&gt;</span> <span class="p">[</span><span class="s1">'Attribute'</span><span class="p">,</span> <span class="s1">'QuerySet'</span><span class="p">]</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:testspecs</span> <span class="o">=&gt;</span> <span class="p">[</span><span class="s1">'UnitTests'</span><span class="p">,</span> <span class="s1">'SomeOtherTests'</span><span class="p">]</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:path</span> <span class="o">=&gt;</span> <span class="s1">'~/Documents/AFNetworking'</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:podspec</span> <span class="o">=&gt;</span> <span class="s1">'https://example.com/Alamofire.podspec'</span>
-<span class="n">pod</span> <span class="s1">'Alamofire'</span><span class="p">,</span> <span class="ss">:git</span> <span class="o">=&gt;</span> <span class="s1">'https://github.com/looseyi/Alamofire.git'</span><span class="p">,</span> <span class="ss">:tag</span> <span class="o">=&gt;</span> <span class="s1">'0.7.0'</span>
-</code></pre></div></div>
-
-<blockquote>
-  <p>Tips：requirements 最终是以 Gem::Requirement 对象来保存的。关于 pod 详细说明请移步：<a href="https://guides.cocoapods.org/syntax/podfile.html#pod">Podfile 手册</a>。</p>
-</blockquote>
-
-<p><br />对 name 进行校验后，直接转入 <code class="language-plaintext highlighter-rouge">current_target_definition</code> 毕竟 Pod 库都是存在 <code class="language-plaintext highlighter-rouge">Pods.project</code> 之下：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">def</span> <span class="nf">store_pod</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="o">*</span><span class="n">requirements</span><span class="p">)</span>
-  <span class="k">return</span> <span class="k">if</span> <span class="n">parse_subspecs</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span> <span class="c1"># This parse method must be called first</span>
-  <span class="n">parse_inhibit_warnings</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span>
-  <span class="n">parse_modular_headers</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span>
-  <span class="n">parse_configuration_whitelist</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span>
-  <span class="n">parse_project_name</span><span class="p">(</span><span class="nb">name</span><span class="p">,</span> <span class="n">requirements</span><span class="p">)</span>
-
-  <span class="k">if</span> <span class="n">requirements</span> <span class="o">&amp;&amp;</span> <span class="o">!</span><span class="n">requirements</span><span class="p">.</span><span class="nf">empty?</span>
-    <span class="n">pod</span> <span class="o">=</span> <span class="p">{</span> <span class="nb">name</span> <span class="o">=&gt;</span> <span class="n">requirements</span> <span class="p">}</span>
-  <span class="k">else</span>
-    <span class="n">pod</span> <span class="o">=</span> <span class="nb">name</span>
-  <span class="k">end</span>
-
-  <span class="n">get_hash_value</span><span class="p">(</span><span class="s1">'dependencies'</span><span class="p">,</span> <span class="p">[])</span> <span class="o">&lt;&lt;</span> <span class="n">pod</span>
-  <span class="kp">nil</span>
-<span class="k">end</span>
-
-<span class="k">def</span> <span class="nf">get_hash_value</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">base_value</span> <span class="o">=</span> <span class="kp">nil</span><span class="p">)</span>
-  <span class="k">unless</span> <span class="no">HASH_KEYS</span><span class="p">.</span><span class="nf">include?</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
-    <span class="k">raise</span> <span class="no">StandardError</span><span class="p">,</span> <span class="s2">"Unsupported hash key `</span><span class="si">#{</span><span class="n">key</span><span class="si">}</span><span class="s2">`"</span>
-  <span class="k">end</span>
-  <span class="n">internal_hash</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">base_value</span> <span class="k">if</span> <span class="n">internal_hash</span><span class="p">[</span><span class="n">key</span><span class="p">].</span><span class="nf">nil?</span>
-  <span class="n">internal_hash</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
-<span class="k">end</span>
-
-<span class="k">def</span> <span class="nf">set_hash_value</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
-  <span class="k">unless</span> <span class="no">HASH_KEYS</span><span class="p">.</span><span class="nf">include?</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
-    <span class="k">raise</span> <span class="no">StandardError</span><span class="p">,</span> <span class="s2">"Unsupported hash key `</span><span class="si">#{</span><span class="n">key</span><span class="si">}</span><span class="s2">`"</span>
-  <span class="k">end</span>
-  <span class="n">internal_hash</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />经过一系列检查之后，调用 <code class="language-plaintext highlighter-rouge">get_hash_value</code> 获取 <code class="language-plaintext highlighter-rouge">internal_hash</code> 的 <code class="language-plaintext highlighter-rouge">dependencies</code>，并将 name 和 <code class="language-plaintext highlighter-rouge">requirements</code> 选项存入。<br />
-<br />这里的 <code class="language-plaintext highlighter-rouge">dependencies</code> key 是定义在 TargetDefinition 文件的 <code class="language-plaintext highlighter-rouge">**HASH_KEYS**</code>，表示 Core 所支持的配置参数:<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="no">HASH_KEYS</span> <span class="o">=</span> <span class="sx">%w(
-    name
-    platform
-    podspecs
-    exclusive
-    link_with
-    link_with_first_target
-    inhibit_warnings
-    use_modular_headers
-    user_project_path
-    build_configurations
-    project_names
-    dependencies
-    script_phases
-    children
-    configuration_pod_whitelist
-    uses_frameworks
-    swift_version_requirements
-    inheritance
-    abstract
-    swift_version
-)</span><span class="p">.</span><span class="nf">freeze</span>
-</code></pre></div></div>
-
-<blockquote>
-  <p>Tips：freeze 表示该数组不可修改。另外，%w 用于表示其中元素被单引号括起的数组。
-%W(#{foo} Bar Bar\ with\ space)
-=&gt; [“Foo”, “Bar”, “Bar with space”]
-对应的还有 %W 表示其中元素被双引号括起的数组。</p>
-</blockquote>
-
-<p><br />整个映射过程如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1599993134247-591416bf-8bbb-46cb-a8b9-86c41721acde.jpeg" alt="" /></p>
-
-<p><a name="f7ab0349"></a></p>
-<h1 id="精细化的-podfile-配置">精细化的 Podfile 配置</h1>
-
-<p><br />最后一节让我们来展示一下 💪，看看 <code class="language-plaintext highlighter-rouge">Podfile</code> 所谓的 <code class="language-plaintext highlighter-rouge">targets</code> 之间的依赖关系可以玩出什么花来 😂。<br /></p>
-
-<p><a name="204d60fe"></a></p>
-<h2 id="target-嵌套">Target 嵌套</h2>
-
-<p><br />最简单的 <code class="language-plaintext highlighter-rouge">Podfile</code> 就是文章开头所展示的，不过在 <code class="language-plaintext highlighter-rouge">Podfile</code> 中还可以对 Target 进行嵌套使用。假设在我们的主工程同时维护了三个项目，它们都依赖了 Alamofire，通过俄罗斯套娃就能轻松满足条件：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">target</span> <span class="s1">'Demo1'</span> <span class="k">do</span>
-  <span class="n">pod</span> <span class="s1">'Alamofire'</span>
-
-  <span class="n">target</span> <span class="s1">'Demo2'</span> <span class="k">do</span>
-    <span class="n">target</span> <span class="s1">'Demo3'</span> <span class="k">do</span>
-    <span class="k">end</span>
-  <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />编译后的 <code class="language-plaintext highlighter-rouge">Pods.project</code> 项目结构如下：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1600222941775-314f4f32-ae1d-4bb2-befc-8f46bf25c105.jpeg" alt="" /></p>
-
-<p><br />我们知道，CocoaPods 在 <code class="language-plaintext highlighter-rouge">Pods.project</code> 中为每个在 Podfile 中声明的 Target 生成一个与之对应的专属 Target 来集成它的 Pod 依赖。对于有依赖关系的 Target 其生成的专属 Target 名称则会按照依赖关系叠加来命名，如  <code class="language-plaintext highlighter-rouge">target Demo3</code> 的专属 Target 名称为 <strong>Pods-Demo1-Demo2-Demo3</strong>。安装完成后主项目将会引入该专属 Target 来完成依赖关联，如 Demo3：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1600222941734-6b94dfeb-d608-4240-9a38-ebb812da18d0.jpeg" alt="" /></p>
-
-<p><br />关于 Target 嵌套，一个父节点是可以有多个子节点的：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">target</span> <span class="s1">'Demo1'</span> <span class="k">do</span>
-  <span class="n">pod</span> <span class="s1">'Alamofire'</span>
-
-  <span class="n">target</span> <span class="s1">'Demo2'</span> <span class="k">do</span>
-  	<span class="n">pod</span> <span class="s1">'RxSwift'</span>
-  <span class="k">end</span>
-  <span class="n">target</span> <span class="s1">'Demo3'</span> <span class="k">do</span>
-	  <span class="n">pod</span> <span class="s1">'SwiftyJSON'</span>
-  <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><a name="f52857bd"></a></p>
-<h2 id="abstract-target">Abstract Target</h2>
-
-<p><br />上面例子中，由于 Demo1 与 Demo2 都需要依赖 Alamofire，我们通过 Target 嵌套让 Demo2 来继承 Demo1 的 Pods 库依赖。这么做可能会有一个限制，就是当 Demo1 的 Pod 依赖并非 Demo2 所需要的时候，就会有依赖冗余。此时就需要 <code class="language-plaintext highlighter-rouge">Abstract Target</code> 登场了。例如：<br /></p>
-
-<div class="language-ruby highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">abstract_target</span> <span class="s1">'Networking'</span> <span class="k">do</span>
-  <span class="n">pod</span> <span class="s1">'Alamofire'</span>
-
-  <span class="n">target</span> <span class="s1">'Demo1'</span> <span class="k">do</span>
-    <span class="n">pod</span> <span class="s1">'RxSwift'</span>
-  <span class="k">end</span>
-  <span class="n">target</span> <span class="s1">'Demo2'</span> <span class="k">do</span>
-    <span class="n">pod</span> <span class="s1">'ReactCocoa'</span>
-  <span class="k">end</span>
-  <span class="n">target</span> <span class="s1">'Demo3'</span> <span class="k">do</span>
-  <span class="k">end</span>
-<span class="k">end</span>
-</code></pre></div></div>
-
-<p><br />将网络请求的 pod 依赖抽象到 <code class="language-plaintext highlighter-rouge">Networking</code> target 中，这样就能避免 Demo2 对 RxSwift 的依赖。这种方式配置所生成的 <code class="language-plaintext highlighter-rouge">Pods.project</code> 并不会存在名称为 <code class="language-plaintext highlighter-rouge">Networking</code> 的 Target，它仅会在主工程的专属 Target 中留下印记：<br /></p>
-
-<p><img src="https://raw.githubusercontent.com/Desgard/img/master/img/guardia1600222941749-f98999d7-0a31-4523-bd31-8646c92f05fc.jpeg" alt="" /></p>
-
-<p><a name="25f9c7fa"></a></p>
-<h1 id="总结">总结</h1>
-
-<p><br />本文结合 Xcode 工程结构来展开 CocoaPods-Core 的 Podfile 之旅，主要感受如下：<br /></p>
-
-<ol>
-  <li>再一次感受了 Ruby 语言的动态之美，给我一个字符串，还你一个未知世界；</li>
-  <li>结合 Xcode 工程结构更好的理解了 Podfile 的设计初衷，<strong>基础知识很重要；</strong></li>
-  <li>所谓“算法无用论”这种事情，在计算机的世界是不存在的，没有好的数据结构知识如何更好的抽象；</li>
-  <li>了解 Podfile 的 DSL 是如何映射到内存中，又是如何来存储每个关键数据的</li>
-</ol>
-
-<p><a name="c6813027"></a></p>
-<h1 id="知识点问题梳理">知识点问题梳理</h1>
-
-<p><br />这里罗列了四个问题用来考察你是否已经掌握了这篇文章，如果没有建议你加入**收藏 **再次阅读：<br /></p>
-
-<ol>
-  <li>说说 TargetDefinition 的数据结构 ？</li>
-  <li>说说 TargetDefinition 与 Xcode Project 的关系 ？</li>
-  <li>Podfile 的文件格式有几种，分别是如何加载 ？</li>
-  <li>Lockfile 和 Podfile 的关系</li>
-</ol>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="CocoaPods 历险记" /><category term="Ruby" /><summary type="html"><![CDATA[引子 在上文 CocoaPods 命令解析 中，我们通过对 CLAide 的源码分析，了解了 CocoaPods 是如何处理 pod 命令，多级命令又是如何组织和嵌套的，并解释了命令行输出所代表的含义。今天我们开始学习 Podfile 。 大多 iOS 工程师最先接触到的 CocoaPods 概念应该是 Podfile，而 Podfile 属于 cocoapods-core（以下简称 Core） 的两大概念之一。另外一个则是 Podspec (用于描述 Pod Library 的配置文件)，只有当你需要开发 Pod 组件的时候才会接触。 在介绍 Podfile 的内容结构之前，必须要谈谈 Xcode 的工程结构。 Xcode 工程结构 我们先来看一个极简 Podfile 声明： target 'Demo' do pod 'Alamofire', :path =&gt; './Alamofire' end 它编译后的工程目录如下： 如你所见 Podfile 的配置是围绕 Xcode 的这些工程结构：**Workspace、Project、Target 及 Build Setting **来展开的。作为包管理工具 CocoaPods 将所管理的 Pods 依赖库组装成一个个 Target，统一放入 Pods project 中的 Demo target，并自动配置好 Target 间的依赖关系。 之后将 Example 主工程和 Pods 工程一起打包到新建的 Example.workspace，配好主工程与 Pods 工程之间的依赖，完成最终转换。 接下来，我们来聊一聊这些 Xcode 结构： Target - 最小可编译单元 A target specifies a product to build and contains the instructions for building the product from a set of files in a project or workspace. 首先是 Target，它作为工程中最小的可编译单元，根据 ****Build Phases** 和 **Build Settings** 将源码作为输入，经编译后输出结果产物**。其输出结果可以是链接库、可执行文件或者资源包等，具体细节如下： Build Setting：比如指定使用的编译器，目标平台、编译参数、头文件搜索路径等； Build 时的前置依赖、执行的脚本文件； Build 生成目标的签名、Capabilities 等属性； Input：哪些源码或者资源文件会被编译打包； Output：哪些静态库、动态库会被链接； Project - Targets 的载体 An Xcode project is a repository for all the files, resources, and information required to build one or more software products. Project 就是一个独立的 Xcode 工程，作为一个或多个 Targets 的资源管理器，本身无法被编译。Project 所管理的资源都来自它所包含的 Targets。特点如下： 至少包含一个或多个可编译的 Target； 为所包含的 Targets 定义了一份默认编译选项，如果 Target 有自己的配置，则会覆盖 Project 的预设值； 能将其他 Project 作为依赖嵌入其中； 下图为 Project 与所包含对 Targets 的关系 Workspace - 容器 A workspace is an Xcode document that groups projects 作为纯粹的项目容器，Workspace 不参与任何编译链接过程，仅用于管理同层级的 Project，其特点： Workspace 可以包含多个 Projects； 同一个 Workspace 中的 Proejct 文件对于其他 Project 是默认可见的，这些 Projcts 会共享 workspace build directory ； 一个 Xcode Project 可以被包含在多个不同的 Workspace 中，因为每个 Project 都有独立的 Identity，默认是 Project Name； Scheme - 描述 Build 过程 An Xcode scheme defines a collection of targets to build, a configuration to use when building, and a collection of tests to execute. Scheme 是对于整个 Build 过程的一个抽象，它描述了 Xcode 应该使用哪种 Build Configurations 、执行什么任务、环境参数等来构建我们所需的 Target。 Scheme 中预设了六个主要过程： Build、Run、Test、Profile、Analyze、Archive。包括了我们对 Target 的所有操作，每一个过程都可以单独配置。 CocoaPods-Core The CocoaPods-Core gem provides support to work with the models of CocoaPods, for example the Podspecs or the Podfile. CocoaPods-Core 用于 CocoaPods 中配置文件的解析，包括 Podfile、Podspec 以及解析后的依赖锁存文件，如 Podfile.lock 等。 CocoaPods-Core 的文件构成 照例，我们先通过入口文件 lib/cocoapods-core.rb 来一窥 Core 项目的主要文件： module Pod require 'cocoapods-core/gem_version' class PlainInformative &lt; StandardError; end class Informative &lt; PlainInformative; end require 'pathname' require 'cocoapods-core/vendor' # 用于存储 PodSpec 中的版本号 autoload :Version, 'cocoapods-core/version' # pod 的版本限制 autoload :Requirement, 'cocoapods-core/requirement' # 配置 Podfile 或 PodSpec 中的 pod 依赖 autoload :Dependency, 'cocoapods-core/dependency' # 获取 Github 仓库信息 autoload :GitHub, 'cocoapods-core/github' # 处理 HTTP 请求 autoload :HTTP, 'cocoapods-core/http' # 记录最终 pod 的依赖信息 autoload :Lockfile, 'cocoapods-core/lockfile' # 记录 SDK 的名称和 target 版本 autoload :Platform, 'cocoapods-core/platform' # 对应 Podfile 文件的 class autoload :Podfile, 'cocoapods-core/podfile' # 管理 PodSpec 的集合 autoload :Source, 'cocoapods-core/source' # 管理基于 CDN 来源的 PodSpec 集合 autoload :CDNSource, 'cocoapods-core/cdn_source' # 管理基于 Trunk 来源的 PodSpec 集合 autoload :TrunkSource, 'cocoapods-core/trunk_source' # 对应 PodSpec 文件的 class autoload :Specification, 'cocoapods-core/specification' # 将 pod 信息转为 .yml 文件，用于 lockfile 的序列化 autoload :YAMLHelper, 'cocoapods-core/yaml_helper' # 记录 pod 依赖类型，是静态库/动态库 autoload :BuildType, 'cocoapods-core/build_type' ... Spec = Specification end 将这些 Model 类按照对应的依赖关系进行划分，层级如下： Podfile 的主要数据结构 先来了解 Podfile 的主要数据结构 Specification The Specification provides a DSL to describe a Pod. A pod is defined as a library originating from a source. A specification can support detailed attributes for modules of code  through subspecs. Specification 即存储 PodSpec 的内容，是用于描述一个 Pod 库的源代码和资源将如何被打包编译成链接库或 framework，后续将会介绍更多的细节。 TargetDefinition The TargetDefinition stores the information of a CocoaPods static library. The target definition can be linked with one or more targets of the user project. TargetDefinition 是一个多叉树结构，每个节点记录着 Podfile 中定义的 Pod 的 Source 来源、Build Setting、Pod 子依赖等。该树的根节点指向 Podfile，而 Podfile 中的 root_target_definitions 则记录着所有的 TargetDefinition 的根节点，正常情况下该 list 中只有一个 root 即 **Pods.project**。 为了便于阅读，简化了大量的 DSL 配置相关的方法和属性并对代码顺序做了调整，大致结构如下： module Pod class Podfile class TargetDefinition # 父节点: TargetDefinition 或者 Podfile attr_reader :parent # 子节点: TargetDefinition attr_reader :children # 记录 tareget 的配置信息 attr_accessor :internal_hash def root? parent.is_a?(Podfile) || parent.nil? end def root if root? self else parent.root end end def podfile root.parent end # ... end end 对应上一节 Xcode 工程结构中的 Podfile 关系如下： CocoaPods 正是巧妙利用了 Xcode 工程结构的特点，引入  Pods.project 这一中间层，将主工程的 Pods 依赖全部转接到 Pods.project 上，最后再将 Pods.project 作为主项目的依赖。尽管这么做也受到了一些质疑和诟病（所谓的侵入性太强），但笔者的观点是，正得益于 Pods.project 这一设计隔绝了第三方依赖库对于主项目的频繁更改，也便于后续的管理和更新，体现了软件工程中的开放-关闭原则。 比如，在 Pod 1.7.0 版本中支持的 Multiple Xcodeproj Generation 就是解决随着项目的迭代而日益增大的 Pods project 的问题。试想当你的项目中存在上百个依赖库，每个依赖库的变更都会影响到你的主工程，这将是非常可怕的问题。 Podfile The Podfile is a specification that describes the dependencies of the targets of one or more Xcode projects. Podfile 是用于描述一个或多个 Xcode Project 中各个 Targets 之间的依赖关系。 这些 Targets 的依赖关系对应的就是 TargetDefinition 树中的各子节点的层级关系。如前面所说，有了 Podfile 这个根节点的指向，仅需对依赖树进行遍历，就能轻松获取完整的依赖关系。 有了这层依赖树，对于某个 Pod 库的更新即是对树节点的更新，便可轻松的分析出此次更新涉及的影响。 简化调整后的 Podfile 代码如下： require 'cocoapods-core/podfile/dsl' require 'cocoapods-core/podfile/target_definition' module Pod class Podfile include Pod::Podfile::DSL # podfile 路径 attr_accessor :defined_in_file # 所有的 TargetDefinition 的根节点, 正常只有一个，即 Pods.project target attr_accessor :root_target_definitions # 记录 Pods.project 项目的配置信息 attr_accessor :internal_hash # 当前 DSL 解析使用的 TargetDefinition attr_accessor :current_target_definition # ... end end 直接看 dsl.rb，该文件内部定义了 Podfile DSL 支持的所有方法。通过 include 的使用将 Pod::Podfile::DSL 模块 Mix-in 后插入到 Podfile 类中。想了解更多 Mix-in 特性，移步 Ruby 特性之 Mix-in。 Lockfile The Lockfile stores information about the pods that were installed by  CocoaPods. Lockfile，顾名思义是用于记录最后一次 CocoaPods 所安装的 Pod 依赖库版本的信息快照。也就是生成的 **Podfile.lock。** 在 pod install 过程，Podfile 会结合它来确认最终所安装的 Pod 版本，固定 Pod 依赖库版本防止其自动更新。Lockfile 也作为 Pods 状态清单 (mainfest)，用于记录安装过程的中哪些 Pod 需要被删除或安装或更新等。 以开头的 Podfile 经 pod install 所生成的 Podfile.lock 为例： PODS: - Alamofire (4.6.0) DEPENDENCIES: - Alamofire (from `./Alamofire`) EXTERNAL SOURCES: Alamofire: :path: "./Alamofire" SPEC CHECKSUMS: Alamofire: 0dda98a0ed7eec4bdcd5fe3cdd35fcd2b3022825 PODFILE CHECKSUM: da12cc12a30cfb48ebc5d14e8f51737ab65e8241 COCOAPODS: 1.10.0.beta.2 我们来分析一下，通过该 Lockfile 能够获取哪些信息： Key 含义 PODS 记录所有 Pod 库的具体安装版本号 DEPENDENCIES 记录各 Pod 库之间的相互依赖关系，由于这里只有 Alamofire 且它无其他依赖，暂时无关看出区别 EXTERNAL SOURCES 记录部分通过外部源的 Pod 库（Git 引入、Path 引入） SPEC CHECKSUMS 记录当前各 Pod 库的 Podspec 文件 Hash 值，其实就是文件的 md5 PODFILE CHECKSUM 记录 Podfile 文件的 Hash 值，同样是 md5，确认是否有变更 COCOAPODS 记录上次所使用的 CocoaPods 版本 Podfile 内容加载 Podfile 文件类型 你可以在 CocoaPods 的 /lib/cocoapods/config.rb 找到 Podfile 所支持的文件类型： PODFILE_NAMES = [ 'CocoaPods.podfile.yaml', 'CocoaPods.podfile', 'Podfile', 'Podfile.rb', ].freeze CocoaPods 按照上述命名优先级来查找工程目录下所对应的 Podfile 文件。当发现目录中存在 CocoaPods.podfile.yaml 文件时会优先加载。很多同学可能只知道到 Podfile 支持 Ruby 的文件格式，而不了解它还支持了 YAML 格式。YAML 是 YAML Ain't Markup Language 的缩写，其 官方定义： YAML is a human friendly data serialization standard for all programming languages. 它是一种面向工程师友好的序列化语言。我们的 Lockfile 文件就是以 YAML 格式写入 Podfile.lock 中的。 Podfile 文件读取 回到 lib/cocoapods-core/podfile.rb 来看读取方法： module Pod class Podfile include Pod::Podfile::DSL def self.from_file(path) path = Pathname.new(path) unless path.exist? raise Informative, "No Podfile exists at path `#{path}`." end # 这里我们可以看出，Podfile 目前已经支持了结尾是 .podfile 和 .rb 后缀的文件名 # 其实是为了改善很多编译器使用文件后缀来确认 filetype，比如 vim # 相比与 Podfile 这个文件名要更加的友好 case path.extname when '', '.podfile', '.rb' Podfile.from_ruby(path) when '.yaml' # 现在也支持了 .yaml 格式 Podfile.from_yaml(path) else raise Informative, "Unsupported Podfile format `#{path}`." end end end from_file 在 pod install 命令执行后的 verify_podfile_exists! 中被调用的： def verify_podfile_exists! unless config.podfile raise Informative, "No `Podfile' found in the project directory." end end 而 Podfile 文件的读取就是 config.podfile  里触发的，代码在 CocoaPods 的 config.rb 文件中： def podfile_path_in_dir(dir) PODFILE_NAMES.each do |filename| candidate = dir + filename if candidate.file? return candidate end end nil end def podfile_path @podfile_path ||= podfile_path_in_dir(installation_root) end def podfile @podfile ||= Podfile.from_file(podfile_path) if podfile_path end 这里的方法 podfile 和 podfile_path 都是 lazy 加载的。最后 Core 的 from_file 将依据目录下的 Podfile 文件类型选择调用 from_yaml 或者 from_ruby。 从 Pod::Command::Install 命令到 Podfile 文件加载的调用栈如下： Podfile From Ruby 解析 当我们通过 pod init 来初始化 CocoaPods 项目时，默认生成的 Podfile 名称就是 Podfile，那就从 Podfile.from_ruby 开始。 def self.from_ruby(path, contents = nil) # ① contents ||= File.open(path, 'r:utf-8', &amp;:read) # 兼容 1.9 版本的 Rubinius 中的编码问题 if contents.respond_to?(:encoding) &amp;&amp; contents.encoding.name != 'UTF-8' contents.encode!('UTF-8') end # 对 Podfile 中不规范的单引号或双引号进行检查，并进行自动修正，及抛出错误 if contents.tr!('“”‘’‛', %(""''')) CoreUI.warn "..." end # ② podfile = Podfile.new(path) do begin eval(contents, nil, path.to_s) rescue Exception =&gt; e message = "Invalid `#{path.basename}` file: #{e.message}" raise DSLError.new(message, path, e, contents) end end podfile end ① 是对 Podfile 内容的读取和编码，同时对可能出现的单引号和双引号的匹配问题进行了修正。② 以 path 和 block 为入参进行 podfile 类的初始化并将其放回，保存在全局的 config.podfile 中。 Tips: 如果要在 Ruby 对象的初始化中传入参数，需要重载 Object 的 initialize 方法，这里的 Podfile.new(…) 本质上是 initialize 的方法调用。 initialize 方法所传入的尾随闭包 block 的核心在于内部的 eval 函数（在 CocoaPods 核心组件 中有提到）： eval(contents, nil, path.to_s) 它将 Podfile 中的文本内容转化为方法执行，也就是说里面的参数是一段 Ruby 的代码字符串，通过 eval 方法可以直接执行。继续看 Podfile 的 initialize 方法： def initialize(defined_in_file = nil, internal_hash = {}, &amp;block) self.defined_in_file = defined_in_file @internal_hash = internal_hash if block default_target_def = TargetDefinition.new('Pods', self) default_target_def.abstract = true @root_target_definitions = [default_target_def] @current_target_definition = default_target_def instance_eval(&amp;block) else @root_target_definitions = [] end end 它定义了三个参数： 参数 定义 defined_in_file Podfile 文件路径 internal_hash 通过 yaml 序列化得到的 Podfile 配置信息，保存在 internal_hash 中 block 用于映射 Podfile 的 DSL 配置 需要注意的是，通过 from_ruby 初始化的 Podfile 只传入了参数 1 和 3，参数 2 internal_hash 则是提供给 from_yaml 的。 当 block 存在，会初始化名为 Pods 的 TargetDefinition 对象，用于保存 Pods project 的相关信息和 Pod 依赖。然后调用 instance_eval 执行传入的 block，将 Podfile 的 DSL 内容转换成对应的方法和参数，最终将参数存入 internal_hash 和对应的 target_definitions 中。 Tips: 在 Ruby 中存在两种不同的方式来执行代码块 block，分别是 instance_eval 和 class_eval。 class_eval 的执行上下文与调用类相关，调用者是类名或者模块名，而 instance_eval 的调用者可以是类的实例或者类本身。细节看 StackoverFlow。 Podfile From YAML 解析 YAML 格式的 Podfile 加载需要借助 YAMLHelper 类来完成，YAMLHelper 则是基于 yaml 的简单封装。 def self.from_yaml(path) string = File.open(path, 'r:utf-8', &amp;:read) # 为了解决 Rubinius incomplete encoding in 1.9 mode # https://github.com/rubinius/rubinius/issues/1539 if string.respond_to?(:encoding) &amp;&amp; string.encoding.name != 'UTF-8' string.encode!('UTF-8') end hash = YAMLHelper.load_string(string) from_hash(hash, path) end def self.from_hash(hash, path = nil) internal_hash = hash.dup target_definitions = internal_hash.delete('target_definitions') || [] podfile = Podfile.new(path, internal_hash) target_definitions.each do |definition_hash| definition = TargetDefinition.from_hash(definition_hash, podfile) podfile.root_target_definitions &lt;&lt; definition end podfile end 通过 from_yaml 将文件内容转成 Ruby hash 后转入 from_hash 方法。 区别于 from_ruby，这里调用的 initialize 将读取的 hash 直接存入 internal_hash，然后利用 TargetDefinition.from_hash 来完成的 hash 内容到 targets 的转换，因此，这里无需传入 block 进行 DSL 解析和方法转换。 Podfile 内容解析 前面提到 Podfile 的内容最终保存在 internal_hash 和 target_definitions 中，本质上都是使用了 hash 来保存数据。由于 YAML 文件格式的 Podfile 加载后就是 hash 对象，无需过多加工。唯一需要处理的是递归调用 TargetDefinition 的 from_hash 方法来解析 target 子节点的数据。 因此，接下来的内容解析主要针对 Ruby 文件格式的 DSL 解析，我们以 pod 方法为例： target 'Example' do pod 'Alamofire' end 当解析到 pod 'Alamofire' 时，会先通过 eval(contents, nil, path.to_s 将其转换为 dsl.rb 中的方法： def pod(name = nil, *requirements) unless name raise StandardError, 'A dependency requires a name.' end current_target_definition.store_pod(name, *requirements) end name 为 Alamofire，由于我们没有指定对应的 Alamofire 版本，默认会使用最新版本。requirements  是控制 该 pod 来源获取或者 pod target 的编译选项等，例如： pod 'Alamofire', '0.9' pod 'Alamofire', :modular_headers =&gt; true pod 'Alamofire', :configurations =&gt; ['Debug', 'Beta'] pod 'Alamofire', :source =&gt; 'https://github.com/CocoaPods/Specs.git' pod 'Alamofire', :subspecs =&gt; ['Attribute', 'QuerySet'] pod 'Alamofire', :testspecs =&gt; ['UnitTests', 'SomeOtherTests'] pod 'Alamofire', :path =&gt; '~/Documents/AFNetworking' pod 'Alamofire', :podspec =&gt; 'https://example.com/Alamofire.podspec' pod 'Alamofire', :git =&gt; 'https://github.com/looseyi/Alamofire.git', :tag =&gt; '0.7.0' Tips：requirements 最终是以 Gem::Requirement 对象来保存的。关于 pod 详细说明请移步：Podfile 手册。 对 name 进行校验后，直接转入 current_target_definition 毕竟 Pod 库都是存在 Pods.project 之下： def store_pod(name, *requirements) return if parse_subspecs(name, requirements) # This parse method must be called first parse_inhibit_warnings(name, requirements) parse_modular_headers(name, requirements) parse_configuration_whitelist(name, requirements) parse_project_name(name, requirements) if requirements &amp;&amp; !requirements.empty? pod = { name =&gt; requirements } else pod = name end get_hash_value('dependencies', []) &lt;&lt; pod nil end def get_hash_value(key, base_value = nil) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = base_value if internal_hash[key].nil? internal_hash[key] end def set_hash_value(key, value) unless HASH_KEYS.include?(key) raise StandardError, "Unsupported hash key `#{key}`" end internal_hash[key] = value end 经过一系列检查之后，调用 get_hash_value 获取 internal_hash 的 dependencies，并将 name 和 requirements 选项存入。 这里的 dependencies key 是定义在 TargetDefinition 文件的 **HASH_KEYS**，表示 Core 所支持的配置参数: HASH_KEYS = %w( name platform podspecs exclusive link_with link_with_first_target inhibit_warnings use_modular_headers user_project_path build_configurations project_names dependencies script_phases children configuration_pod_whitelist uses_frameworks swift_version_requirements inheritance abstract swift_version ).freeze Tips：freeze 表示该数组不可修改。另外，%w 用于表示其中元素被单引号括起的数组。 %W(#{foo} Bar Bar\ with\ space) =&gt; [“Foo”, “Bar”, “Bar with space”] 对应的还有 %W 表示其中元素被双引号括起的数组。 整个映射过程如下： 精细化的 Podfile 配置 最后一节让我们来展示一下 💪，看看 Podfile 所谓的 targets 之间的依赖关系可以玩出什么花来 😂。 Target 嵌套 最简单的 Podfile 就是文章开头所展示的，不过在 Podfile 中还可以对 Target 进行嵌套使用。假设在我们的主工程同时维护了三个项目，它们都依赖了 Alamofire，通过俄罗斯套娃就能轻松满足条件： target 'Demo1' do pod 'Alamofire' target 'Demo2' do target 'Demo3' do end end end 编译后的 Pods.project 项目结构如下： 我们知道，CocoaPods 在 Pods.project 中为每个在 Podfile 中声明的 Target 生成一个与之对应的专属 Target 来集成它的 Pod 依赖。对于有依赖关系的 Target 其生成的专属 Target 名称则会按照依赖关系叠加来命名，如  target Demo3 的专属 Target 名称为 Pods-Demo1-Demo2-Demo3。安装完成后主项目将会引入该专属 Target 来完成依赖关联，如 Demo3： 关于 Target 嵌套，一个父节点是可以有多个子节点的： target 'Demo1' do pod 'Alamofire' target 'Demo2' do pod 'RxSwift' end target 'Demo3' do pod 'SwiftyJSON' end end Abstract Target 上面例子中，由于 Demo1 与 Demo2 都需要依赖 Alamofire，我们通过 Target 嵌套让 Demo2 来继承 Demo1 的 Pods 库依赖。这么做可能会有一个限制，就是当 Demo1 的 Pod 依赖并非 Demo2 所需要的时候，就会有依赖冗余。此时就需要 Abstract Target 登场了。例如： abstract_target 'Networking' do pod 'Alamofire' target 'Demo1' do pod 'RxSwift' end target 'Demo2' do pod 'ReactCocoa' end target 'Demo3' do end end 将网络请求的 pod 依赖抽象到 Networking target 中，这样就能避免 Demo2 对 RxSwift 的依赖。这种方式配置所生成的 Pods.project 并不会存在名称为 Networking 的 Target，它仅会在主工程的专属 Target 中留下印记： 总结 本文结合 Xcode 工程结构来展开 CocoaPods-Core 的 Podfile 之旅，主要感受如下： 再一次感受了 Ruby 语言的动态之美，给我一个字符串，还你一个未知世界； 结合 Xcode 工程结构更好的理解了 Podfile 的设计初衷，基础知识很重要； 所谓“算法无用论”这种事情，在计算机的世界是不存在的，没有好的数据结构知识如何更好的抽象； 了解 Podfile 的 DSL 是如何映射到内存中，又是如何来存储每个关键数据的 知识点问题梳理 这里罗列了四个问题用来考察你是否已经掌握了这篇文章，如果没有建议你加入**收藏 **再次阅读： 说说 TargetDefinition 的数据结构 ？ 说说 TargetDefinition 与 Xcode Project 的关系 ？ Podfile 的文件格式有几种，分别是如何加载 ？ Lockfile 和 Podfile 的关系]]></summary></entry></feed>
+</span></code></pre></div></div>]]></content><author><name>冬瓜</name><email>gua@desgard.com</email></author><category term="冬瓜买房笔记" /><category term="数学建模" /><summary type="html"><![CDATA[我给自己定了一个将近 700 天的计划，这就是在上海买房定居。于是开启了研究购房政策、研究小区和板块、研究购房注意事项等一系列的调研和研究。我将这些笔记归档成文章，发表在公众号与大家分享。 今天距离购房还有 665 天。 虽然说二手房的价格便宜，但其实除了购房款以外，还有大大小小的多个税款。当我们累加上这些价格后才是最终的支出价格。 这篇笔记仅适用于上海 2020 年购入二手房的相关政策，其他省份和城市都略有区别。 二手房交易中，这篇我们只关注增值税。 首先，我们先要了解几个概念。 普通住宅认定标准 什么是普通住宅？ 影响上海普通住宅认定标准的三个因素，一是总价，二是面积，三是圈层。 首先，满足以下任意一行条件的即为普通住宅，反之则为非普通住宅： 圈层 面积 总价 内环内 &lt; 140 平米 ≤ 450 万元 内外环之间 &lt; 140 平米 ≤ 310 万元 外环外 &lt; 140 平米 ≤ 230 万元 知道了普通住宅的认定标准后有什么用呢？接下来就是关于普通和非普通的相关征税内容。 增值税及其附加税 当所购房屋为普通住宅的时候，其增值税及其附加税按照下表为征收标准： 年限 征收标准 &lt; 2 年 (税务核定价 ÷ 1.05) × (5% + 0.55%) [2, 5) 年 免征 ≥ 5 年 免征 对应的，非普通住宅有以下的标准： 年限 征收标准 &lt; 2 年 (税务核定价 ÷ 1.05) × (5% + 0.55%) [2, 5) 年 ((税务核定价- 买入价格) ÷ 1.05) × (5% + 0.55%) ≥ 5 年 ((税务核定价 - 买入价格) ÷ 1.05) × (5% + 0.55%) 这里的税务核定价是什么？又是如何确定的呢？ 税务核定价 税务核定价，又被大家称之为二手房过户指导价。它是由当地税务部门确定的，核定价存在的意义主要是“兜底”，简单来说就是当买卖双方的网签价格低于核定价时，税务部门将不再根据网签价（也就是协商好的交易价格） 来确定税基，而是以核定价为标准来确定税基。 所以你应该明白了，核定价明显就是为了对付“阴阳合同”的。是的，它本质上是为了保证税收。 试想一下，如果买卖双方为了避税，网签价定为 1 元，那么这套房子就完全没有任何税费了。 那么税务核定价格一般是多少呢？ 这个数据我在百度和谷歌也检索了很久，没有办法得到一组批量数据来做数据拟合。核定价格一般也不会对外公布，需要自己去税务机关咨询，也只能得到一个大概的数据。 因为在确定房屋的核定价时，要参考地段、面积等诸多因素，所以这个是很难作出表达式来加权表示的。 由于税务核定价一般是用来“兜底”的，所以我们在这篇文章里做计算的时候，假设税务核定价是网签价格的 85% 来计算。 核定价影响贷款额度 虽然在「公积金贷买房能省多少钱」一文中，我们假定了任意房子的总价格 35% 首付，65% 贷款。 但是贷款额度参考的基数其实是税务核定价格，这也就意味着 往往购买二手房，你的首付是要多交一笔的，是大于 35% 的 。这是为什么？我们简单做一下计算： 假设我们想购买的二手房网签总价为 $T_{网签}$ 元 ，且**假设税务核定价是网签价格的 85% **，此时税务核定价格 ： \[\begin{equation} \left\{ \begin{array}{lr} T_{贷款额度} = T_{核定} \times 65\% \notag \\ T_{核定} = T_{网签} \times 85\% \notag \\ \end{array} \\ \right. \end{equation}\] 带入后我们可以推导出： \[\begin{equation} \left\{ \begin{array}{lr} T_{贷款额度} = T_{网签} \times 55.25\% \notag \\ T_{首付} = 1-55.25\% = 44.75\% \notag \\ \end{array} \right. \end{equation}\] 根据我们的假设条件，我们发现首付我们必须要凑够 44.75% 价格的首付，而贷款额度只有 55.25%。 所以很多人都说，因为买了二手房，所以首付要高一些，将近 50%。其实就是上面这个原因。 增值税影响下的购房决策分析 同样的，我们假设网签总价为 $T_{网签}$ 元，且 假设税务核定价是网签价格的 85%。 另外，我从知乎上检索到这么一组数据 「2015-2019 年上海各区房价涨跌情况」。其中我需要用到各个区的二手房年化平均增长率，如下表总结： 区域 二手房价年化平均涨幅 区域 二手房价年化平均涨幅 长宁 13.30% 静安（包含老闸北） 16.04% 虹口 15.79% 闵行 14.02% 黄浦 15.99% 浦东（包含老南汇） 12.55% 普陀 15.81% 徐汇 13.55% 由上述数据我们可以计算出，上海二手房平均年化涨幅为 14.63%。有了涨幅数据之后，我们就可以求出差额的表达式，即 $T_{差额} = (税务核定价- 买入价格)$。当然，这里我们还要假设房屋年限为 $y$ 年 \[\begin{align} T_{差额} &amp;= T_{核定价} - T_{买入价格} \notag \\ \ &amp;= 0.85T_{网签} - T_{网签} \div (1 + 0.1463)^y \notag \\ \end{align}\] 接下来我们来计算增值税的表达式： 当房屋是普通住宅时： \[\begin{equation} T_{增值税} = \left\{ \begin{aligned} &amp; \frac{T_{核定价}}{1.05} \times 5.55\% = 0.04497 · T_{网签} &amp;&amp; (y &lt; 2)\\ &amp; 0 &amp;&amp; (y \geq 2) \end{aligned} \\ \right. \notag \\ \end{equation}\] 当房屋是非普通住宅时： \[\begin{equation} T_{增值税} = \left\{ \begin{aligned} &amp; 0.04497 · T_{网签} &amp;&amp; (y &lt; 2) \notag \\ \\ &amp; (0.85T_{网签} - \frac{T_{网签}}{(1 + 0.1463)^y}) \times 0.0529 &amp;&amp; (y \geq 2) \notag \\ \end{aligned} \right. \notag \\ \end{equation}\] 我们可以看到，当年限小于 2 年的时候，无论是普通住宅还是非普通住宅，其增值税都要支付将近 4.5% 的增值税。且是否是普通住宅对增值税毫无影响。 当年限大于等于 5 年的时候，普通住宅是免征增值税的，而非普通住宅是与年限和网签总价有一定关系的。我们来分析一下。 非普通住宅的年限影响 由于年份 $y$ 是离散的，所以我们将其投影在每一条折线上。以网签价格为横轴变量，来观察增值税与网签价的关系图： 我们可以得到以下结论： 房龄越高，其所得税缴纳越多。这也是可以理解的，因为随着房价的上涨，其差额会逐渐变大。 所得税的增长幅度与年限呈现下降趋势。随着年限增高，增长差值逐渐降低。 增值税占比 有没有什么方法来评估增值税最低的选择策略呢？我个人的想法是使用所占比例来考量。以下是我想的一个方法： \[P_{增值税所占比例} \approx \frac{T_{增值税}}{T_{网签价} + T_{增值税}}\] 为什么这里是约等于呢？因为最后你需要支出的价格除了网签价格外，不仅只有增值税，还有其他的各种税款。 这里仅仅使用增值税来当作基数，可以放大增值税的比重，更能体现问题。 作出图像我们可以发现，当我们购买“低龄”的房子，其所得税所占比例是更底的，5 年的二手房其所得税所占比例均值是 1.79%。 于是乎我们可以大致的计算出房龄与所得税所占比例的大致关系： 那么我们最好的策略是要选择最新的房子吗？其实并不是这样的，因为随着年限的增长，其单价也在逐渐升高。 换句话说，当我总价固定后，随着房龄的降低，其面积是越来越小的。房屋面积是和我们的需求息息相关的。 所以当我们做买房策略的时候，我们需要先确定需求面积和我们所支出的总价，然后尽可能的去购买新房就好了。 由于所得税在这里只能说明部分问题，具体的问题我将在后续的文中来具体分析。 总结 购买二手房时，首付高一些，将近 50%。 其原因是因为税务核算价往往偏低，从而拉低了贷款比重，进而使得首付提高； 当购买非普通住宅时，房龄越高，其所得税缴纳越多。因为随着房价的上涨，其差额会逐渐变大。 所得税的增长幅度与年限呈现下降趋势。随着年限增高，增长差值逐渐降低。 确定需求面积和所支出的总价，尽可能的去购买新房。这与我们的正常认知也是相同的。 相关数据分析代码 以下代码由我个人编写，可在 Jupyter Notebook 环境下直接运行。 """ 网签价与增值税 """ # encoding=utf-8 import numpy as np import math from matplotlib import pyplot import matplotlib.pyplot as plt from IPython.core.pylabtools import figsize # import figsize #figsize(12.5, 4) # 设置 figsize plt.rcParams['savefig.dpi'] = 300 #图片像素 plt.rcParams['figure.dpi'] = 300 #分辨率 # 总价 ths = [i * 125000 for i in range(1, 100)] # 年限 ys = [i for i in range(5, 21)] for y in ys: # 增值税计算 trs = [] for th in ths: tr = (0.85 * th - th / ((1 + 0.1463) ** y)) * 0.0529 trs.append(tr) plt.plot(ths, trs, label=f'{y}年') plt.legend() plt.margins(0) plt.subplots_adjust(bottom=0.10) plt.xlabel('网签价/千万元') #X轴标签 plt.ylabel("增值税/元") #Y轴标签 """ 网签价与增值税占比 """ # 年限 ys = [i for i in range(5, 21)] for y in ys: # 增值税计算 trs = [] for th in ths: tr = (0.85 * th - th / ((1 + 0.1463) ** y)) * 0.0529 trs.append(tr / (th + tr)) print(sum(trs) / len(trs)) if y &gt;= 10: plt.plot(ths, trs, label=f'{y}年') else: plt.plot(ths, trs, marker='*', label=f'{y}年') plt.legend() plt.margins(0) plt.subplots_adjust(bottom=0.10) plt.xlabel('网签价/千万元') #X轴标签 plt.ylabel("所得税占总支出比例") #Y轴标签 """ 房龄与增值税占比 """ p = [ 0.017910502320842965, 0.021189641628359904, 0.024032438906425032, 0.026498963556469416, 0.028640531033586977, 0.030501094013867885, 0.032118385667131544, 0.03352486519307519, 0.034748504347376426, 0.035813445129716175, 0.03674055234381547, 0.03754787981470654, 0.038251065262737784, 0.03886366589974932, 0.03939744452077101, 0.039862614060287876, ] plt.plot(p, y, marker='o') plt.legend() plt.margins(0) plt.xlabel('增值税占总支出比例') #X轴标签 plt.ylabel("房子年限/年") #Y轴标签]]></summary></entry></feed>

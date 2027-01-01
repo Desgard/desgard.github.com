@@ -797,20 +797,42 @@ Writing new Gemfile to /Users/Gua/GuaDemo/Gemfile
     });
   }
 
-  var ticking = false, current = -1;
-  /* keep the fixed outline above the full-width footer: shift it up as the footer scrolls in */
-  function avoidFooter() {
-    var footer = document.querySelector('.page__footer'); /* parsed after this script, so look it up lazily */
-    if (!footer || !nav.offsetHeight) return;
-    var base = parseFloat(window.getComputedStyle(nav).top) || 0;
-    nav.style.top = '';
-    base = parseFloat(window.getComputedStyle(nav).top) || base;
-    var limit = footer.getBoundingClientRect().top - 24 - nav.offsetHeight;
-    if (limit < base) nav.style.top = limit + 'px';
+  var ticking = false, current = -1, lastMax = 0;
+  var list = nav.querySelector('ul'), titleEl = nav.querySelector('.reading-toc__title');
+
+  /* keep the active entry inside the outline's own scroll area */
+  function ensureActiveVisible() {
+    var el = links[current];
+    if (!el || !list) return;
+    var top = el.offsetTop, bottom = top + el.offsetHeight;
+    if (top < list.scrollTop + 8 || bottom > list.scrollTop + list.clientHeight - 8) {
+      list.scrollTop = Math.max(0, top - list.clientHeight / 2 + el.offsetHeight / 2);
+    }
   }
+
+  /* Below the site header at the top of the page, follows the scroll up, sticks to the
+     viewport top, and yields to the footer. Only runs where the outline is visible (>=1400px). */
+  function place() {
+    if (window.getComputedStyle(nav).display === 'none') return;
+    var header = document.querySelector('.page__header');
+    var headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+    var top = Math.max(16, headerBottom + 24);
+    var footer = document.querySelector('.page__footer'); /* parsed after this script, so look it up lazily */
+    var footerTop = footer ? footer.getBoundingClientRect().top : Infinity;
+    var room = Math.min(window.innerHeight, footerTop - 24) - top; /* space above the footer */
+    var max = Math.max(120, room - titleEl.offsetHeight - 16 - 24);
+    list.style.maxHeight = max + 'px';
+    if (footer) {
+      var limit = footerTop - 24 - nav.offsetHeight;
+      if (limit < top) top = limit;
+    }
+    nav.style.top = top + 'px';
+    if (Math.abs(max - lastMax) > 1) { lastMax = max; ensureActiveVisible(); }
+  }
+
   function update() {
     ticking = false;
-    avoidFooter();
+    place();
     var idx = 0;
     for (var i = 0; i < heads.length; i++) {
       if (heads[i].getBoundingClientRect().top <= 120) idx = i; else break;
@@ -818,12 +840,7 @@ Writing new Gemfile to /Users/Gua/GuaDemo/Gemfile
     if (idx === current) return;
     current = idx;
     links.forEach(function(l, i) { l.parentNode.classList.toggle('is-active', i === idx); });
-    var el = links[idx];
-    var box = nav.querySelector('ul');
-    if (el && box) {
-      var top = el.offsetTop - box.offsetTop;
-      if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - 60;
-    }
+    ensureActiveVisible();
   }
   window.addEventListener('scroll', function() {
     if (!ticking) { ticking = true; window.requestAnimationFrame(update); }

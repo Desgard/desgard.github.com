@@ -5,25 +5,25 @@
 ///
 
 // main colors
-$main-color-1:     #fc4d50;
+$main-color-1:     #a8631a;
 $text-color-1:     #fff;
 
 $main-color-2:     #fca24d;
 $text-color-2:     #fff;
 
-$main-color-3:     #f2f2f2;
-$text-color-3:     #333;
+$main-color-3:     #efe7d6;
+$text-color-3:     #4a4032;
 
 $main-color-theme-light: rgba(#000, .9);
 $main-color-theme-dark:  rgba(#fff, .9);
 
 // page background
-$background-color: #fff;
+$background-color: #f6f1e7;
 
 // text colors
-$text-color-theme-light-d: #000;
-$text-color-theme-light:   #222;
-$text-color-theme-light-l: #888;
+$text-color-theme-light-d: #1f1a14;
+$text-color-theme-light:   #2d2720;
+$text-color-theme-light-l: #8a7f6e;
 
 $text-color-theme-dark-d:  #fff;
 $text-color-theme-dark:    rgba(#fff, .95);
@@ -33,7 +33,7 @@ $text-color-d:     $text-color-theme-light-d;
 $text-color:       $text-color-theme-light;
 $text-color-l:     $text-color-theme-light-l;
 
-$text-background-color: rgba(#000, .05);
+$text-background-color: rgba(#7a5a20, .07);
 
 // header and footer colors
 $header-text-color: $text-color-3;
@@ -43,8 +43,8 @@ $footer-text-color: $text-color-3;
 $footer-background: $main-color-3;
 
 // border and shadow colors
-$border-color:     mix(#000, $background-color, 20%);
-$border-color-l:   mix(#000, $background-color, 10%);
+$border-color:     #dccfb4;
+$border-color-l:   #e8dec8;
 $decorate-color:   rgba(#000, .1);
 $mask-color:       rgba(#000, .9);
 $select-color:     rgba($main-color-1, .5);

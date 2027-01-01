@@ -207,7 +207,7 @@ layout: base
                   {%- include article-info.html article=page html=false -%}
                 {%- else -%}
                   {%- include article-header.html article=page -%}
-                  {%- include article-info.html article=page -%}
+                  {%- include article-info.html article=page readtime=true -%}
                 {%- endif -%}
 
                     <div class="js-article-content">{{ content }}</div>

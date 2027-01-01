@@ -1,3 +1,325 @@
 /* start custom scss snippet */
 
+/* ------------------------------------------------------------------
+   Reading style (article pages).
+   Warm paper background, ivory card, amber accent, numbered sections,
+   and a left-hand outline. Scoped to html.is-article (layout: article);
+   other pages only pick up the palette from skins/_default.scss.
+------------------------------------------------------------------- */
+
+$paper:        #f6f1e7;
+$paper-line:   rgba(140, 105, 50, .07);
+$card:         #fffdf8;
+$card-border:  #e6dcc6;
+$ink:          #2d2720;
+$ink-strong:   #1a1510;
+$ink-muted:    #8a7f6e;
+$amber:        #a8631a;
+$amber-soft:   #f3e6cc;
+$chip-bg:      #f1e9d8;
+$chip-border:  #e0d4b8;
+$code-bg:      #f7f1e3;
+$code-ink:     #7a4a17;
+$font-read:    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
+$font-mono:    ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Courier New", monospace;
+
+%section-badge {
+  content: "§ " counter(section, decimal-leading-zero);
+  display: inline-block;
+  margin-right: .7rem;
+  padding: .05rem .55rem;
+  font: 700 .62em/1.7 $font-mono;
+  letter-spacing: .02em;
+  vertical-align: .2em;
+  color: #6b4a1a;
+  background: $amber-soft;
+  border: 1px solid #dcc79a;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #e3d3ad;
+}
+
+/* paper with a faint grid — all pages, so home/archive stay coherent */
+body {
+  background-color: $paper;
+  background-image:
+    linear-gradient($paper-line 1px, transparent 1px),
+    linear-gradient(90deg, $paper-line 1px, transparent 1px);
+  background-size: 32px 32px;
+  color: $ink;
+}
+
+.header {
+  background: rgba($paper, .85);
+  border-bottom: 1px solid $card-border;
+}
+
+.footer {
+  border-top: 1px solid $card-border;
+}
+
+html.is-article {
+  body {
+    font-family: $font-read;
+  }
+
+  .page__content .main {
+    max-width: 860px;
+    padding: map-get($spacers, 4) 1rem map-get($spacers, 5);
+  }
+
+  /* the card */
+  .col-main > article {
+    padding: 2.6rem 3.2rem 2.2rem;
+    background: $card;
+    border: 1px solid $card-border;
+    border-radius: 28px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, .9) inset,
+      0 18px 48px -18px rgba(96, 66, 20, .22),
+      0 2px 6px rgba(96, 66, 20, .06);
+  }
+
+  /* header: title + meta chips */
+  .article__header {
+    margin: 0 0 1rem;
+    h1 {
+      display: block;
+      margin: 0 0 .9rem;
+      font-size: 2.1rem;
+      line-height: 1.35;
+      font-weight: 800;
+      letter-spacing: -.01em;
+      color: $ink-strong;
+    }
+  }
+
+  .article__header .split-space { display: none; }
+
+  .article__info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem .9rem;
+    padding-bottom: 1.4rem;
+    border-bottom: 1px solid $card-border;
+    font-size: .72rem;
+    color: $ink-muted;
+    .left-col, .right-col {
+      float: none;
+      margin: 0;
+    }
+    .left-col {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem;
+      li { margin: 0; }
+    }
+    .button {
+      padding: .15rem .7rem;
+      font-size: .7rem;
+      color: #6b5a3e;
+      background: $chip-bg;
+      border: 1px solid $chip-border;
+      border-radius: 999px;
+      box-shadow: none;
+      &:hover { color: $amber; background: $amber-soft; }
+    }
+    .right-col {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .25rem .9rem;
+      & > li:not(:last-child) {
+        padding-right: 0;
+        margin-right: 0;
+        border-right: 0;
+      }
+      .article__readtime::before {
+        content: "·";
+        margin-right: .9rem;
+      }
+    }
+  }
+
+  /* body text */
+  .article__content {
+    font-size: 17px;
+    line-height: 1.95;
+    color: $ink;
+
+    a:not(.anchor):not(.button) {
+      color: $amber;
+      text-decoration: underline;
+      text-decoration-color: rgba($amber, .35);
+      text-underline-offset: 3px;
+      &:hover { text-decoration-color: $amber; }
+    }
+
+    strong { color: $ink-strong; }
+
+    /* section titles; h2 gets a "§ 01" badge */
+    h1, h2, h3, h4, h5, h6 {
+      color: $ink-strong;
+      font-weight: 800;
+      line-height: 1.4;
+    }
+    h1, h2 { border-bottom: 1px solid $card-border; padding-bottom: .55rem; }
+    h1, h2 {
+      margin-top: 2.6rem;
+      font-size: 1.55rem;
+    }
+    h2 { counter-increment: section; }
+    h2::before { @extend %section-badge; }
+    &.sections-h1 {
+      h1 { counter-increment: section; }
+      h1::before { @extend %section-badge; }
+      h2 { counter-increment: none; font-size: 1.3rem; margin-top: 2.1rem; border-bottom: 0; padding-bottom: 0; }
+      h2::before { content: none; }
+      h3 { font-size: 1.12rem; }
+    }
+    h3 { font-size: 1.22rem; margin-top: 2rem; }
+    h4 { font-size: 1.08rem; }
+    h1, h2, h3, h4, h5, h6 { scroll-margin-top: 1.5rem; }
+
+    hr { border-top: 1px solid $card-border; }
+
+    blockquote {
+      padding: .4rem 1.1rem;
+      font-size: .94rem;
+      color: #6f6353;
+      background: #faf4e6;
+      border-left: 4px solid #d9b873;
+      border-radius: 0 14px 14px 0;
+    }
+
+    img:not(.emoji) {
+      border-radius: 10px;
+    }
+
+    code {
+      font-family: $font-mono;
+      font-size: .86em;
+      color: $code-ink;
+      background: $code-bg;
+      border: 1px solid #eadfc6;
+      border-radius: 6px;
+      padding: .08rem .4rem;
+    }
+    .highlight, .highlight pre, .highlight code, .rouge-table td { background: transparent; }
+    pre, pre > code { font-family: $font-mono; }
+    pre > code { border: 0; color: inherit; }
+
+    .highlighter-rouge > .highlight > pre,
+    figure.highlight > pre,
+    figure.highlight::before {
+      background: $code-bg;
+    }
+    .highlighter-rouge > .highlight > pre,
+    figure.highlight > pre {
+      border: 1px solid #eadfc6;
+      border-top: 0;
+      border-radius: 14px;
+      font-size: .82rem;
+      line-height: 1.7;
+    }
+    .highlighter-rouge > .highlight > pre { border-top: 1px solid #eadfc6; }
+    figure.highlight {
+      margin: 1.2rem 0;
+      &::before {
+        border: 1px solid #eadfc6;
+        border-bottom: 0;
+        border-radius: 14px 14px 0 0;
+        font: 700 .62rem/1.6 $font-mono;
+        letter-spacing: .08em;
+        color: #b09a70;
+      }
+      & > pre { border-radius: 0 0 14px 14px; }
+    }
+
+    table {
+      font-size: .92rem;
+      line-height: 1.7;
+      border: 1px solid $card-border;
+      border-radius: 12px;
+      thead, tfoot { background: #f4ecda; }
+      th, td { border-color: #ebe2cd; }
+      tbody tr:nth-child(even) { background: #fbf7ec; }
+    }
+
+    .footnotes { border-top: 1px solid $card-border; }
+  }
+
+  .article__footer, .page__comments, .article__section-navigator {
+    border-color: $card-border;
+  }
+  .article__footer {
+    border-top: 1px solid $card-border;
+    margin-top: 2.4rem;
+    padding-top: 1.2rem;
+  }
+
+  /* left-hand outline (desktop only; built by scripts/reading-toc.js) */
+  .reading-toc { display: none; }
+  @media (min-width: 1400px) {
+    .reading-toc {
+      display: block;
+      position: fixed;
+      top: 7.5rem;
+      left: calc(50% - 414px - 36px - 230px);
+      width: 230px;
+      font-size: 14px;
+      line-height: 1.5;
+      z-index: 5;
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: calc(100vh - 11rem);
+        overflow-y: auto;
+        scrollbar-width: none;
+        &::-webkit-scrollbar { display: none; }
+      }
+      .reading-toc__title {
+        margin-bottom: .8rem;
+        font: 700 .7rem/1 $font-mono;
+        letter-spacing: .14em;
+        color: $ink-muted;
+      }
+      li a {
+        display: block;
+        padding: .28rem .6rem;
+        color: $ink-muted;
+        text-decoration: none;
+        border-left: 2px solid transparent;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        &:hover { color: $ink-strong; }
+      }
+      li.is-h2 { margin-top: .5rem; }
+      li.is-h2 a { color: $ink; font-weight: 600; }
+      li.is-h3 a { margin-left: .9rem; font-size: 13px; border-left: 1px solid $card-border; }
+      li.is-active > a {
+        color: $amber;
+        font-weight: 700;
+        border-left: 2px solid $amber;
+        background: linear-gradient(90deg, rgba($amber, .09), transparent);
+      }
+    }
+  }
+
+  /* narrower screens: smaller card, flat on phones */
+  @media (max-width: 900px) {
+    .col-main > article { padding: 1.8rem 1.6rem 1.6rem; border-radius: 22px; }
+    .article__header h1 { font-size: 1.7rem; }
+  }
+  @media (max-width: 600px) {
+    .page__content .main { padding-left: .6rem; padding-right: .6rem; }
+    .col-main > article { padding: 1.3rem 1rem 1.2rem; border-radius: 18px; }
+    .article__header h1 { font-size: 1.45rem; }
+    .article__content { font-size: 16px; line-height: 1.9; }
+    .article__content h2 { font-size: 1.3rem; }
+    .article__content h2::before, .article__content.sections-h1 h1::before { display: table; margin: 0 0 .4rem; }
+  }
+}
+
 /* end custom scss snippet */

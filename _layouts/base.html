@@ -3,7 +3,7 @@ layout: none
 ---
 <!DOCTYPE html>
 {%- include snippets/get-lang.html -%}
-<html lang="{{ __return }}">
+<html lang="{{ __return }}"{% if page.layout == 'article' %} class="is-article"{% endif %}>
   <head>
     {%- include analytics.html -%}
     {%- include head.html -%}

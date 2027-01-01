@@ -68,6 +68,12 @@
             </li>
           {%- endif -%}
 
+          {%- if include.readtime and include.article.content -%}
+            {%- assign _chars = include.article.content | strip_html | size -%}
+            {%- assign _mins = _chars | divided_by: 450 | plus: 1 -%}
+            <li class="article__readtime">约 {{ _mins }} 分钟阅读</li>
+          {%- endif -%}
+
           {%- if _pageview -%}
             {%- if site.pageview.provider -%}
               {%- include snippets/get-locale-string.html key='VIEWS' -%}

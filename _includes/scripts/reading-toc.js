@@ -36,6 +36,19 @@
   document.body.appendChild(nav);
   links = [].slice.call(nav.querySelectorAll('a'));
 
+  /* below 1400px: the same outline as a collapsible panel at the top of the card */
+  var info = document.querySelector('article .article__info');
+  if (info) {
+    var fold = document.createElement('details');
+    fold.className = 'reading-toc-fold d-print-none';
+    fold.innerHTML = '<summary>目录 <span class="reading-toc-fold__count">' + n + ' 节</span></summary>' + nav.querySelector('ul').outerHTML;
+    info.parentNode.insertBefore(fold, info.nextSibling);
+    fold.addEventListener('click', function(e) {
+      var t = e.target;
+      if (t && t.tagName === 'A') fold.removeAttribute('open');
+    });
+  }
+
   var ticking = false, current = -1;
   function update() {
     ticking = false;

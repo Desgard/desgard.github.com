@@ -257,6 +257,53 @@ html.is-article {
     padding-top: 1.2rem;
   }
 
+  /* collapsible outline in the card (below 1400px; built by scripts/reading-toc.js) */
+  .reading-toc-fold {
+    margin: 1.1rem 0 1.2rem;
+    font-size: 14px;
+    line-height: 1.5;
+    @media (min-width: 1400px) { display: none; }
+    summary {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      padding: .3rem .9rem;
+      cursor: pointer;
+      list-style: none;
+      font-weight: 700;
+      color: #6b5a3e;
+      background: $chip-bg;
+      border: 1px solid $chip-border;
+      border-radius: 999px;
+      box-shadow: 0 2px 0 #e3d8bf;
+      user-select: none;
+      &::-webkit-details-marker { display: none; }
+      &::after { content: "▾"; font-size: .8em; transition: transform .15s; }
+    }
+    &[open] summary::after { transform: rotate(180deg); }
+    .reading-toc-fold__count { font-weight: 400; font-size: .85em; color: $ink-muted; }
+    ul {
+      list-style: none;
+      margin: .7rem 0 0;
+      padding: .5rem .3rem;
+      max-height: 55vh;
+      overflow-y: auto;
+      background: #fbf7ec;
+      border: 1px solid $card-border;
+      border-radius: 14px;
+    }
+    li a {
+      display: block;
+      padding: .4rem .8rem;
+      color: $ink-muted;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+    li.is-h2 a { color: $ink; font-weight: 600; }
+    li.is-h3 a { padding-left: 1.8rem; font-size: 13px; }
+    li a:hover { color: $amber; }
+  }
+
   /* left-hand outline (desktop only; built by scripts/reading-toc.js) */
   .reading-toc { display: none; }
   @media (min-width: 1400px) {

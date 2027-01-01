@@ -50,8 +50,19 @@
   }
 
   var ticking = false, current = -1;
+  /* keep the fixed outline above the full-width footer: shift it up as the footer scrolls in */
+  function avoidFooter() {
+    var footer = document.querySelector('.page__footer'); /* parsed after this script, so look it up lazily */
+    if (!footer || !nav.offsetHeight) return;
+    var base = parseFloat(window.getComputedStyle(nav).top) || 0;
+    nav.style.top = '';
+    base = parseFloat(window.getComputedStyle(nav).top) || base;
+    var limit = footer.getBoundingClientRect().top - 24 - nav.offsetHeight;
+    if (limit < base) nav.style.top = limit + 'px';
+  }
   function update() {
     ticking = false;
+    avoidFooter();
     var idx = 0;
     for (var i = 0; i < heads.length; i++) {
       if (heads[i].getBoundingClientRect().top <= 120) idx = i; else break;
@@ -70,5 +81,12 @@
     if (!ticking) { ticking = true; window.requestAnimationFrame(update); }
   }, { passive: true });
   window.addEventListener('resize', update);
+  /* comments/images load late and move the footer without any scroll event */
+  window.addEventListener('load', update);
+  if (window.ResizeObserver) {
+    new ResizeObserver(function() {
+      if (!ticking) { ticking = true; window.requestAnimationFrame(update); }
+    }).observe(document.body);
+  }
   update();
 })();
